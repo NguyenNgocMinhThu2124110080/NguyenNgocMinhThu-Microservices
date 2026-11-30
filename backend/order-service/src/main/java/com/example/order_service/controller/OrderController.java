@@ -1,5 +1,7 @@
 package com.example.order_service.controller;
 
+import com.example.order_service.dto.OrderRequest;
+import com.example.order_service.dto.OrderResponse;
 import com.example.order_service.dto.ProductResponse;
 import com.example.order_service.entity.Order;
 import com.example.order_service.service.OrderService;
@@ -48,9 +50,11 @@ public class OrderController {
     }
 
     @PostMapping
-    public ResponseEntity<Order> create(@Valid @RequestBody Order order) {
-        Order created = service.create(order);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    public ResponseEntity<OrderResponse> createOrder(
+            @Valid @RequestBody OrderRequest request) {
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(service.createOrder(request));
     }
 
     @PutMapping("/{id}")

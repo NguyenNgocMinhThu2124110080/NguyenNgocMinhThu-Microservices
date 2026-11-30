@@ -1,6 +1,9 @@
 package com.example.order_service.service;
 
 import com.example.order_service.client.ProductClient;
+import com.example.order_service.dto.OrderItemRequest;
+import com.example.order_service.dto.OrderRequest;
+import com.example.order_service.dto.OrderResponse;
 import com.example.order_service.dto.ProductResponse;
 import com.example.order_service.entity.Order;
 import com.example.order_service.entity.OrderItem;
@@ -47,32 +50,74 @@ public class OrderService {
     }
 
     @Transactional
-    public Order create(Order order) {
-        if (order.getOrderDate() == null) {
-            order.setOrderDate(LocalDateTime.now());
-        }
-        if (order.getStatus() == null || order.getStatus().isBlank()) {
-            order.setStatus("PENDING");
+    public OrderResponse createOrder(OrderRequest request) {
+        BigDecimal totalAmount = BigDecimal.ZERO;
+
+        Order order = new Order();
+        order.setCustomerName(request.customerName());
+        order.setCustomerPhone(request.customerPhone());
+        order.setShippingAddress(request.shippingAddress());
+        order.setPaymentMethod(
+                request.paymentMethod() != null && !request.paymentMethod().isBlank()
+                        ? request.paymentMethod()
+                        : "COD"
+        );
+        order.setNotes(request.notes());
+        order.setStatus("PENDING");
+        order.setOrderDate(LocalDateTime.now());
+
+        for (OrderItemRequest item : request.items()) {
+            // Gọi Product Service
+            ProductResponse product = productClient.getById(item.productId());
+
+            // Tính thành tiền
+            BigDecimal amount = product.price()
+                    .multiply(BigDecimal.valueOf(item.quantity()));
+
+            // Tính tổng tiền đơn hàng
+            totalAmount = totalAmount.add(amount);
+
+            // Tạo OrderItem tương ứng
+            OrderItem orderItem = new OrderItem();
+            orderItem.setProductId(product.id());
+            orderItem.setProductName(product.name());
+            orderItem.setPrice(product.price());
+            orderItem.setQuantity(item.quantity());
+            orderItem.setSubtotal(amount);
+            order.addItem(orderItem);
         }
 
-        BigDecimal calculatedTotal = BigDecimal.ZERO;
+        order.setTotalAmount(totalAmount);
 
-        if (order.getItems() != null && !order.getItems().isEmpty()) {
-            for (OrderItem item : order.getItems()) {
-                item.setOrder(order);
-                if (item.getPrice() != null && item.getQuantity() != null) {
-                    BigDecimal subtotal = item.getPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
-                    item.setSubtotal(subtotal);
-                    calculatedTotal = calculatedTotal.add(subtotal);
-                }
-            }
-        }
+        Order saved = repository.save(order);
+        return toResponse(saved);
+    }
 
-        if (order.getTotalAmount() == null || order.getTotalAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            order.setTotalAmount(calculatedTotal);
-        }
+    private OrderResponse toResponse(Order order) {
+        List<OrderResponse.OrderItemResponse> itemResponses = order.getItems()
+                .stream()
+                .map(item -> new OrderResponse.OrderItemResponse(
+                        item.getId(),
+                        item.getProductId(),
+                        item.getProductName(),
+                        item.getPrice(),
+                        item.getQuantity(),
+                        item.getSubtotal()
+                ))
+                .toList();
 
-        return repository.save(order);
+        return new OrderResponse(
+                order.getId(),
+                order.getCustomerName(),
+                order.getCustomerPhone(),
+                order.getShippingAddress(),
+                order.getPaymentMethod(),
+                order.getTotalAmount(),
+                order.getStatus(),
+                order.getNotes(),
+                order.getOrderDate(),
+                itemResponses
+        );
     }
 
     @Transactional
