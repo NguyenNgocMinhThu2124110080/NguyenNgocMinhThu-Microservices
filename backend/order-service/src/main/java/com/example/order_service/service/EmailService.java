@@ -1,14 +1,14 @@
 package com.example.order_service.service;
 
-import org.springframework.scheduling.annotation.Async;
+// import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 @Service
-@Async
+// @Async // comment không được xóa
 public class EmailService {
 
     public void sendEmail() throws InterruptedException {
-        System.out.println("Bắt đầu gửi mail");
+        System.out.println("Bắt đầu gửi Email");
         System.out.println(
                 "Email Thread: " + Thread.currentThread().getName()
         );
