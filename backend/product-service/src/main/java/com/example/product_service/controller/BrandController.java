@@ -1,6 +1,7 @@
 package com.example.product_service.controller;
 
-import com.example.product_service.entity.Brand;
+import com.example.product_service.dto.BrandRequest;
+import com.example.product_service.dto.BrandResponse;
 import com.example.product_service.service.BrandService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -20,35 +21,28 @@ public class BrandController {
     }
 
     @GetMapping
-    public List<Brand> getAll() {
+    public List<BrandResponse> getAll() {
         return service.getAll();
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Brand> getById(@PathVariable Long id) {
-        return service.getById(id)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public BrandResponse getById(@PathVariable Long id) {
+        return service.getById(id);
     }
 
     @PostMapping
-    public ResponseEntity<Brand> create(@Valid @RequestBody Brand brand) {
-        Brand created = service.create(brand);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    public ResponseEntity<BrandResponse> create(@Valid @RequestBody BrandRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Brand> update(@PathVariable Long id, @Valid @RequestBody Brand brand) {
-        return service.update(id, brand)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public BrandResponse update(@PathVariable Long id, @Valid @RequestBody BrandRequest request) {
+        return service.update(id, request);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        if (service.delete(id)) {
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+        service.delete(id);
+        return ResponseEntity.noContent().build();
     }
 }

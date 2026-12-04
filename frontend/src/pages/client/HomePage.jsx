@@ -121,8 +121,7 @@ export default function HomePage() {
               <span className="hero-tag">MITHORA MART</span>
               <h1>Mua sắm tiện lợi — Cho cuộc sống thêm đầy đủ</h1>
               <p>
-                Thực phẩm khô, đồ uống giải khát, sữa tươi và gia vị thiết yếu với
-                giá niêm yết trực tiếp từ kho Product Service.
+                Thực phẩm khô, đồ uống giải khát, sữa tươi và gia vị thiết yếu mỗi ngày.
               </p>
               <Link to="/products" className="btn-primary">
                 Khám phá ngay →
@@ -241,7 +240,7 @@ export default function HomePage() {
         <div className="featured-products-row">
           {featuredProducts.map((product) => (
             <div className="product-card" key={product.id}>
-              <div className="product-thumb">
+              <Link to={`/products/${product.id}`} className="product-thumb">
                 <img
                   src={product.imageUrl || "/images/default-product.jpg"}
                   alt={product.name}
@@ -249,20 +248,22 @@ export default function HomePage() {
                     e.currentTarget.src = "/images/default-product.jpg";
                   }}
                 />
-              </div>
+              </Link>
               <div className="product-meta">
                 {product.categoryName && <span className="tag">{product.categoryName}</span>}
                 {product.brandName && <span className="tag tag-ivory">{product.brandName}</span>}
               </div>
-              <div className="product-name">{product.name}</div>
+              <Link to={`/products/${product.id}`} className="product-name product-name-link">
+                {product.name}
+              </Link>
               <div className="product-price">{`${Number(product.price || 0).toLocaleString("vi-VN")} đ`}</div>
-              <Link to="/products" className="btn-soft">
+              <Link to={`/products/${product.id}`} className="btn-soft">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <circle cx="9" cy="20" r="1.5" />
                   <circle cx="17" cy="20" r="1.5" />
                   <path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.8a1.5 1.5 0 0 0 1.5-1.1L21 8H7" />
                 </svg>
-                <span>Chọn mua</span>
+                <span>Xem chi tiết</span>
               </Link>
             </div>
           ))}

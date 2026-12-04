@@ -1,11 +1,14 @@
 package com.example.product_service.service;
 
+import com.example.product_service.dto.CategoryRequest;
+import com.example.product_service.dto.CategoryResponse;
 import com.example.product_service.entity.Category;
+import com.example.product_service.exception.ResourceNotFoundException;
 import com.example.product_service.repository.CategoryRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 
 @Service
 public class CategoryService {
@@ -16,31 +19,51 @@ public class CategoryService {
         this.repository = repository;
     }
 
-    public List<Category> getAll() {
-        return repository.findAll();
+    public List<CategoryResponse> getAll() {
+        return repository.findAll().stream()
+                .map(this::toResponse)
+                .toList();
     }
 
-    public Optional<Category> getById(Long id) {
-        return repository.findById(id);
+    public CategoryResponse getById(Long id) {
+        return repository.findById(id)
+                .map(this::toResponse)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy loại sản phẩm: " + id));
     }
 
-    public Category create(Category category) {
-        return repository.save(category);
+    @Transactional
+    public CategoryResponse create(CategoryRequest request) {
+        Category category = new Category();
+        applyRequest(category, request);
+        return toResponse(repository.save(category));
     }
 
-    public Optional<Category> update(Long id, Category categoryDetails) {
-        return repository.findById(id).map(existing -> {
-            existing.setName(categoryDetails.getName());
-            existing.setDescription(categoryDetails.getDescription());
-            return repository.save(existing);
-        });
+    @Transactional
+    public CategoryResponse update(Long id, CategoryRequest request) {
+        Category existing = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy loại sản phẩm: " + id));
+        applyRequest(existing, request);
+        return toResponse(repository.save(existing));
     }
 
-    public boolean delete(Long id) {
-        if (repository.existsById(id)) {
-            repository.deleteById(id);
-            return true;
+    @Transactional
+    public void delete(Long id) {
+        if (!repository.existsById(id)) {
+            throw new ResourceNotFoundException("Không tìm thấy loại sản phẩm: " + id);
         }
-        return false;
+        repository.deleteById(id);
+    }
+
+    private void applyRequest(Category category, CategoryRequest request) {
+        category.setName(request.name().trim());
+        category.setDescription(request.description() != null ? request.description().trim() : null);
+    }
+
+    private CategoryResponse toResponse(Category category) {
+        return new CategoryResponse(
+                category.getId(),
+                category.getName(),
+                category.getDescription()
+        );
     }
 }

@@ -1,5 +1,6 @@
 package com.example.product_service.exception;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -16,6 +17,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
                 .body(Map.of("message", ex.getMessage()));
+    }
+
+    // Xử lý lỗi ràng buộc dữ liệu (ví dụ đang có sản phẩm thuộc loại/thương hiệu)
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<?> handleDataIntegrityViolation(
+            DataIntegrityViolationException ex) {
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(Map.of("message", "Không thể xóa do dữ liệu đang được sử dụng ở mục khác"));
     }
 
     // Xử lý lỗi Validation

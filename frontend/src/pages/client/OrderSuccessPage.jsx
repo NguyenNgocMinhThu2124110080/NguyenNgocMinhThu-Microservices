@@ -28,8 +28,8 @@ export default function OrderSuccessPage() {
         <span>Đặt hàng thành công!</span>
       </h1>
       <p style={{ marginBottom: 16, color: "var(--text-muted)" }}>
-        Đơn hàng <strong>#{order.id}</strong> đã được ghi nhận vào hệ thống Order Service
-        với trạng thái <span className="tag">{order.status}</span>
+        Đơn hàng <strong>#{order.id}</strong> đã được ghi nhận với trạng thái{" "}
+        <span className="tag">{order.status}</span>
       </p>
 
       <div style={{ marginBottom: 16, lineHeight: 1.85 }}>
@@ -66,9 +66,12 @@ export default function OrderSuccessPage() {
         <span className="total-price">{`${Number(order.totalAmount || 0).toLocaleString("vi-VN")} đ`}</span>
       </div>
 
-      <div style={{ display: "flex", gap: 12 }}>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <Link to="/products" className="btn-primary">
           Tiếp tục mua sắm
+        </Link>
+        <Link to="/orders" className="btn-outline">
+          Tra cứu đơn hàng
         </Link>
         <Link to="/" className="chip">
           Về trang chủ

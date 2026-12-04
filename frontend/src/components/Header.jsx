@@ -87,7 +87,7 @@ export default function Header({ cartCount = 0 }) {
               <span>Quản trị</span>
             </Link>
 
-            <Link to="/products" className="cart-badge-link">
+            <Link to="/cart" className="cart-badge-link">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="9" cy="20" r="1.5" />
                 <circle cx="17" cy="20" r="1.5" />
@@ -122,6 +122,16 @@ export default function Header({ cartCount = 0 }) {
                 <rect x="14" y="14" width="7" height="7" rx="1.5" />
               </svg>
               <span>Sản phẩm &amp; Đặt hàng</span>
+            </NavLink>
+            <NavLink
+              to="/orders"
+              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="4" y="3" width="16" height="18" rx="2" />
+                <path d="M8 8h8M8 12h8M8 16h5" />
+              </svg>
+              <span>Tra cứu đơn hàng</span>
             </NavLink>
           </nav>
 

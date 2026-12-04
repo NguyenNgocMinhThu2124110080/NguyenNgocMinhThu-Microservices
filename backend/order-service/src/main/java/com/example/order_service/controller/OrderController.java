@@ -1,9 +1,11 @@
 package com.example.order_service.controller;
 
+import com.example.order_service.dto.OrderStatusRequest;
+import com.example.order_service.dto.OrderUpdateRequest;
+
 import com.example.order_service.dto.OrderRequest;
 import com.example.order_service.dto.OrderResponse;
 import com.example.order_service.dto.ProductResponse;
-import com.example.order_service.entity.Order;
 import com.example.order_service.service.OrderService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -11,7 +13,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -29,7 +30,7 @@ public class OrderController {
     }
 
     @GetMapping
-    public List<Order> getAll(
+    public List<OrderResponse> getAll(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String phone) {
         if (status != null && !status.isBlank()) {
@@ -42,10 +43,8 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Order> getById(@PathVariable Long id) {
-        return service.getById(id)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public OrderResponse getById(@PathVariable Long id) {
+        return service.getById(id);
     }
 
     @PostMapping
@@ -57,28 +56,18 @@ public class OrderController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Order> update(@PathVariable Long id, @Valid @RequestBody Order order) {
-        return service.update(id, order)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public OrderResponse update(@PathVariable Long id, @Valid @RequestBody OrderUpdateRequest request) {
+        return service.update(id, request);
     }
 
     @PatchMapping("/{id}/status")
-    public ResponseEntity<Order> updateStatus(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        String newStatus = body.get("status");
-        if (newStatus == null || newStatus.isBlank()) {
-            return ResponseEntity.badRequest().build();
-        }
-        return service.updateStatus(id, newStatus)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public OrderResponse updateStatus(@PathVariable Long id, @Valid @RequestBody OrderStatusRequest request) {
+        return service.updateStatus(id, request);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        if (service.delete(id)) {
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+        service.delete(id);
+        return ResponseEntity.noContent().build();
     }
 }

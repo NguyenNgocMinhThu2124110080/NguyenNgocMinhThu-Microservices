@@ -3,20 +3,25 @@ import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom
 import { productService } from "../../services/productService";
 import { categoryService } from "../../services/categoryService";
 import { orderService } from "../../services/orderService";
+import { parseApiError } from "../../utils/formatters";
 import ProductCard from "../../components/ProductCard";
 import Cart from "../../components/Cart";
 
 export default function ProductListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const outletContext = useOutletContext();
-  const setCartCount = outletContext?.setCartCount;
+  const {
+    cartItems: selectedProducts = [],
+    addToCart,
+    updateCartQuantity,
+    removeFromCart,
+    clearCart,
+  } = useOutletContext() || {};
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const selectedCategory = searchParams.get("categoryId") || "";
   const searchKeyword = searchParams.get("search") || "";
-  const [selectedProducts, setSelectedProducts] = useState([]);
   const [customerInfo, setCustomerInfo] = useState({
     customerName: "",
     customerPhone: "",
@@ -45,7 +50,12 @@ export default function ProductListPage() {
         if (selectedCategory) params.categoryId = selectedCategory;
         if (searchKeyword.trim()) params.search = searchKeyword.trim();
         const data = await productService.getAll(params);
-        setProducts(data);
+        if (selectedCategory && searchKeyword.trim()) {
+          const kw = searchKeyword.trim().toLowerCase();
+          setProducts(data.filter((p) => String(p.name || "").toLowerCase().includes(kw)));
+        } else {
+          setProducts(data);
+        }
       } catch {
         setErrorMessage("Không thể tải danh sách sản phẩm từ Product Service.");
       } finally {
@@ -54,12 +64,6 @@ export default function ProductListPage() {
     }
     loadProducts();
   }, [selectedCategory, searchKeyword]);
-
-  useEffect(() => {
-    if (!setCartCount) return;
-    const count = selectedProducts.reduce((sum, item) => sum + Number(item.quantity), 0);
-    setCartCount(count);
-  }, [selectedProducts, setCartCount]);
 
   function handleCategoryChange(categoryId) {
     const nextParams = {};
@@ -76,33 +80,15 @@ export default function ProductListPage() {
 
   function handleAddToCart(product, quantity) {
     setOrderError("");
-    setSelectedProducts((prev) => {
-      const existing = prev.find((item) => item.id === product.id);
-      if (existing) {
-        return prev.map((item) =>
-          item.id === product.id
-            ? { ...item, quantity: Number(item.quantity) + Number(quantity) }
-            : item
-        );
-      }
-      return [...prev, { ...product, quantity: Number(quantity) }];
-    });
+    if (addToCart) addToCart(product, quantity);
   }
 
   function handleUpdateQuantity(productId, newQuantity) {
-    if (newQuantity <= 0) {
-      handleRemoveItem(productId);
-      return;
-    }
-    setSelectedProducts((prev) =>
-      prev.map((item) =>
-        item.id === productId ? { ...item, quantity: Number(newQuantity) } : item
-      )
-    );
+    if (updateCartQuantity) updateCartQuantity(productId, newQuantity);
   }
 
   function handleRemoveItem(productId) {
-    setSelectedProducts((prev) => prev.filter((item) => item.id !== productId));
+    if (removeFromCart) removeFromCart(productId);
   }
 
   function handleCustomerChange(e) {
@@ -142,16 +128,12 @@ export default function ProductListPage() {
     try {
       setLoading(true);
       const result = await orderService.create(orderData);
-      setSelectedProducts([]);
-      if (setCartCount) setCartCount(0);
+      if (clearCart) clearCart();
       navigate("/order-success", { state: { order: result } });
     } catch (error) {
-      const data = error.response?.data;
-      if (data?.errors) {
-        setOrderError(Object.values(data.errors).join("; "));
-      } else {
-        setOrderError(data?.message || "Không thể đặt hàng!");
-      }
+      const parsed = parseApiError(error, "Không thể đặt hàng!");
+      const fieldMessages = Object.values(parsed.fieldErrors);
+      setOrderError(fieldMessages.length > 0 ? fieldMessages.join("; ") : parsed.message);
     } finally {
       setLoading(false);
     }

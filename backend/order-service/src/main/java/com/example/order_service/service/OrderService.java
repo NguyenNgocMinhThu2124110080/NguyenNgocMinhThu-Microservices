@@ -1,5 +1,9 @@
 package com.example.order_service.service;
 
+import com.example.order_service.dto.OrderStatusRequest;
+import com.example.order_service.dto.OrderUpdateRequest;
+import com.example.order_service.exception.ResourceNotFoundException;
+
 import com.example.order_service.client.ProductClient;
 import com.example.order_service.dto.OrderItemRequest;
 import com.example.order_service.dto.OrderRequest;
@@ -14,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 public class OrderService {
@@ -33,20 +36,32 @@ public class OrderService {
         return productClient.getById(productId);
     }
 
-    public List<Order> getAll() {
-        return repository.findAll();
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getAll() {
+        return repository.findAll().stream()
+                .map(this::toResponse)
+                .toList();
     }
 
-    public Optional<Order> getById(Long id) {
-        return repository.findById(id);
+    @Transactional(readOnly = true)
+    public OrderResponse getById(Long id) {
+        return repository.findById(id)
+                .map(this::toResponse)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
     }
 
-    public List<Order> getByStatus(String status) {
-        return repository.findByStatus(status);
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getByStatus(String status) {
+        return repository.findByStatus(status).stream()
+                .map(this::toResponse)
+                .toList();
     }
 
-    public List<Order> getByCustomerPhone(String phone) {
-        return repository.findByCustomerPhone(phone);
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getByCustomerPhone(String phone) {
+        return repository.findByCustomerPhone(phone).stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     @Transactional
@@ -121,38 +136,37 @@ public class OrderService {
     }
 
     @Transactional
-    public Optional<Order> update(Long id, Order orderDetails) {
-        return repository.findById(id).map(existing -> {
-            existing.setCustomerName(orderDetails.getCustomerName());
-            existing.setCustomerPhone(orderDetails.getCustomerPhone());
-            existing.setShippingAddress(orderDetails.getShippingAddress());
-            if (orderDetails.getPaymentMethod() != null) {
-                existing.setPaymentMethod(orderDetails.getPaymentMethod());
-            }
-            if (orderDetails.getStatus() != null) {
-                existing.setStatus(orderDetails.getStatus());
-            }
-            if (orderDetails.getNotes() != null) {
-                existing.setNotes(orderDetails.getNotes());
-            }
-            return repository.save(existing);
-        });
-    }
-
-    @Transactional
-    public Optional<Order> updateStatus(Long id, String newStatus) {
-        return repository.findById(id).map(existing -> {
-            existing.setStatus(newStatus);
-            return repository.save(existing);
-        });
-    }
-
-    @Transactional
-    public boolean delete(Long id) {
-        if (repository.existsById(id)) {
-            repository.deleteById(id);
-            return true;
+    public OrderResponse update(Long id, OrderUpdateRequest request) {
+        Order existing = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
+        existing.setCustomerName(request.customerName().trim());
+        existing.setCustomerPhone(request.customerPhone().trim());
+        existing.setShippingAddress(request.shippingAddress().trim());
+        if (request.paymentMethod() != null && !request.paymentMethod().isBlank()) {
+            existing.setPaymentMethod(request.paymentMethod().trim());
         }
-        return false;
+        if (request.status() != null && !request.status().isBlank()) {
+            existing.setStatus(request.status().trim());
+        }
+        if (request.notes() != null) {
+            existing.setNotes(request.notes().trim());
+        }
+        return toResponse(repository.save(existing));
+    }
+
+    @Transactional
+    public OrderResponse updateStatus(Long id, OrderStatusRequest request) {
+        Order existing = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
+        existing.setStatus(request.status().trim());
+        return toResponse(repository.save(existing));
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        if (!repository.existsById(id)) {
+            throw new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id);
+        }
+        repository.deleteById(id);
     }
 }

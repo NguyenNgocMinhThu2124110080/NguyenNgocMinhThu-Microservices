@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 export default function ProductCard({ product, onAddToCart }) {
   const [quantity, setQuantity] = useState(1);
@@ -14,7 +15,7 @@ export default function ProductCard({ product, onAddToCart }) {
 
   return (
     <div className="product-card">
-      <div className="product-thumb">
+      <Link to={`/products/${product.id}`} className="product-thumb">
         <img
           src={product.imageUrl || "/images/default-product.jpg"}
           alt={product.name}
@@ -22,14 +23,16 @@ export default function ProductCard({ product, onAddToCart }) {
             e.currentTarget.src = "/images/default-product.jpg";
           }}
         />
-      </div>
+      </Link>
 
       <div className="product-meta">
         {product.categoryName && <span className="tag">{product.categoryName}</span>}
         {product.brandName && <span className="tag tag-ivory">{product.brandName}</span>}
       </div>
 
-      <div className="product-name">{product.name}</div>
+      <Link to={`/products/${product.id}`} className="product-name product-name-link">
+        {product.name}
+      </Link>
       <div className="product-price">{`${Number(product.price || 0).toLocaleString("vi-VN")} đ`}</div>
       <div className="product-stock">
         {isAvailable ? `Còn ${product.quantity} sản phẩm` : "Tạm hết hàng"}
