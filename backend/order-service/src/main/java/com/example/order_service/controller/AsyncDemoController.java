@@ -1,5 +1,6 @@
 package com.example.order_service.controller;
 
+import com.example.order_service.dto.EmailMessage;
 import com.example.order_service.messaging.EmailProducer;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,7 +15,7 @@ public class AsyncDemoController {
     }
 
     @PostMapping("/order")
-    public String createOrder() throws InterruptedException {
+    public String createOrder(@RequestBody EmailMessage request) throws InterruptedException {
         System.out.println("Bắt đầu đặt hàng");
         System.out.println(
                 "Request Thread: " + Thread.currentThread().getName()
@@ -22,7 +23,7 @@ public class AsyncDemoController {
         Thread.sleep(1000); // Mô phỏng xử lý đơn hàng
         System.out.println("Lưu đơn hàng thành công");
         // emailService.sendEmail(); // comment không được xóa
-        emailProducer.sendMessage("Gửi Email xác nhận đơn hàng");
+        emailProducer.sendMessage(request);
         System.out.println("Trả Response cho Client");
         return "Đặt hàng thành công";
     }
