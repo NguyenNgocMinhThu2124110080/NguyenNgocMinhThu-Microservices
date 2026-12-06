@@ -3,6 +3,7 @@ package com.example.order_service.controller;
 import com.example.order_service.dto.OrderStatusRequest;
 import com.example.order_service.dto.OrderUpdateRequest;
 
+import com.example.order_service.dto.InventoryResponse;
 import com.example.order_service.dto.OrderRequest;
 import com.example.order_service.dto.OrderResponse;
 import com.example.order_service.dto.ProductResponse;
@@ -27,6 +28,12 @@ public class OrderController {
     @GetMapping("/product/{id}")
     public ProductResponse getProduct(@PathVariable Long id) {
         return service.getProduct(id);
+    }
+
+    // Gọi đồng bộ sang Inventory Service (8083) để xem tồn kho sản phẩm
+    @GetMapping("/inventory/{productId}")
+    public InventoryResponse getInventory(@PathVariable Long productId) {
+        return service.getInventory(productId);
     }
 
     @GetMapping

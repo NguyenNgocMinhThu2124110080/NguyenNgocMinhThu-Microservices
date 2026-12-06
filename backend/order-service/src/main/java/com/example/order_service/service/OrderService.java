@@ -4,36 +4,55 @@ import com.example.order_service.dto.OrderStatusRequest;
 import com.example.order_service.dto.OrderUpdateRequest;
 import com.example.order_service.exception.ResourceNotFoundException;
 
+import com.example.order_service.client.InventoryClient;
 import com.example.order_service.client.ProductClient;
+import com.example.order_service.dto.InventoryResponse;
 import com.example.order_service.dto.OrderItemRequest;
 import com.example.order_service.dto.OrderRequest;
 import com.example.order_service.dto.OrderResponse;
+import com.example.order_service.dto.OrderStockMessage;
 import com.example.order_service.dto.ProductResponse;
 import com.example.order_service.entity.Order;
 import com.example.order_service.entity.OrderItem;
+import com.example.order_service.exception.InsufficientStockException;
+import com.example.order_service.messaging.InventoryProducer;
 import com.example.order_service.repository.OrderRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.ResourceAccessException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class OrderService {
 
     private final OrderRepository repository;
     private final ProductClient productClient;
+    private final InventoryClient inventoryClient;
+    private final InventoryProducer inventoryProducer;
 
     public OrderService(
             OrderRepository repository,
-            ProductClient productClient) {
+            ProductClient productClient,
+            InventoryClient inventoryClient,
+            InventoryProducer inventoryProducer) {
         this.repository = repository;
         this.productClient = productClient;
+        this.inventoryClient = inventoryClient;
+        this.inventoryProducer = inventoryProducer;
     }
 
     public ProductResponse getProduct(Long productId) {
         return productClient.getById(productId);
+    }
+
+    public InventoryResponse getInventory(Long productId) {
+        return inventoryClient.getByProductId(productId);
     }
 
     @Transactional(readOnly = true)
@@ -64,6 +83,14 @@ public class OrderService {
                 .toList();
     }
 
+    /**
+     * Quy trình tạo đơn hàng kết hợp giao tiếp đồng bộ (RestClient) và bất đồng bộ (RabbitMQ):
+     * 1. Gọi Product Service (8081) lấy thông tin & giá bán.
+     * 2. Gọi Inventory Service (8083) kiểm tra tồn kho (nếu service kho đang tạm tắt thì bỏ qua bước chặn,
+     *    để đơn vẫn tạo được và message chờ sẵn trong RabbitMQ).
+     * 3. Lưu đơn hàng vào SQL Server (order_db).
+     * 4. Gửi OrderStockMessage qua RabbitMQ để Inventory Service trừ kho bất đồng bộ.
+     */
     @Transactional
     public OrderResponse createOrder(OrderRequest request) {
         BigDecimal totalAmount = BigDecimal.ZERO;
@@ -81,18 +108,22 @@ public class OrderService {
         order.setStatus("PENDING");
         order.setOrderDate(LocalDateTime.now());
 
-        for (OrderItemRequest item : request.items()) {
-            // Gọi Product Service
-            ProductResponse product = productClient.getById(item.productId());
+        // Gom tổng số lượng đặt theo từng productId (tránh trường hợp 1 đơn chọn trùng 1 SP nhiều dòng)
+        Map<Long, Integer> requestedQtyByProduct = new LinkedHashMap<>();
+        Map<Long, String> productNames = new HashMap<>();
 
-            // Tính thành tiền
+        for (OrderItemRequest item : request.items()) {
+            // Bước 1: Gọi đồng bộ Product Service qua RestClient để lấy tên và đơn giá chuẩn
+            ProductResponse product = productClient.getById(item.productId());
+            requestedQtyByProduct.merge(product.id(), item.quantity(), Integer::sum);
+            productNames.put(product.id(), product.name());
+
+            // Tính thành tiền từng dòng và cộng vào tổng tiền đơn hàng
             BigDecimal amount = product.price()
                     .multiply(BigDecimal.valueOf(item.quantity()));
-
-            // Tính tổng tiền đơn hàng
             totalAmount = totalAmount.add(amount);
 
-            // Tạo OrderItem tương ứng
+            // Tạo chi tiết đơn hàng (OrderItem)
             OrderItem orderItem = new OrderItem();
             orderItem.setProductId(product.id());
             orderItem.setProductName(product.name());
@@ -102,9 +133,40 @@ public class OrderService {
             order.addItem(orderItem);
         }
 
+        // Bước 2: Kiểm tra tồn kho đồng bộ qua RestClient trước khi lưu đơn
+        try {
+            for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
+                Long productId = entry.getKey();
+                Integer neededQty = entry.getValue();
+                InventoryResponse stock = inventoryClient.getByProductId(productId);
+                int available = stock != null && stock.quantity() != null ? stock.quantity() : 0;
+
+                // Nếu Inventory Service đang bật và số lượng tồn không đủ -> chặn đơn ngay (HTTP 400)
+                if (available < neededQty) {
+                    throw new InsufficientStockException(
+                            "Sản phẩm '" + productNames.get(productId)
+                                    + "' không đủ tồn kho (còn " + available + ", cần " + neededQty + ")"
+                    );
+                }
+            }
+        } catch (ResourceAccessException ex) {
+            // Nếu Inventory Service đang tạm ngừng (Test 2), vẫn cho lưu đơn và đẩy message vào Queue chờ xử lý sau
+            System.err.println("[OrderService] Inventory Service tạm ngừng - bỏ qua kiểm tra đồng bộ, đẩy message vào RabbitMQ chờ xử lý.");
+        }
+
         order.setTotalAmount(totalAmount);
 
+        // Bước 3: Lưu đơn hàng xuống database SQL Server để lấy orderId
         Order saved = repository.save(order);
+
+        // Bước 4: Gửi yêu cầu trừ tồn kho bất đồng bộ sang RabbitMQ (Exchange "order.exchange", Routing Key "inventory.deduct")
+        List<OrderStockMessage.OrderStockItem> stockItems = requestedQtyByProduct.entrySet().stream()
+                .map(entry -> new OrderStockMessage.OrderStockItem(entry.getKey(), entry.getValue()))
+                .toList();
+        inventoryProducer.sendDeductStockMessage(
+                new OrderStockMessage(saved.getId(), saved.getCustomerName(), stockItems)
+        );
+
         return toResponse(saved);
     }
 
