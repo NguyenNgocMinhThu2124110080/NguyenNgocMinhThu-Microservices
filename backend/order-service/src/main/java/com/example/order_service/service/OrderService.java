@@ -9,7 +9,9 @@ import com.example.order_service.client.InventoryClient;
 import com.example.order_service.client.ProductClient;
 import com.example.order_service.dto.CustomerPointsMessage;
 import com.example.order_service.dto.CustomerRedeemPreview;
+import com.example.order_service.dto.EmailMessage;
 import com.example.order_service.dto.InventoryResponse;
+import com.example.order_service.dto.OrderCancelPaymentMessage;
 import com.example.order_service.dto.OrderItemRequest;
 import com.example.order_service.dto.OrderPaymentMessage;
 import com.example.order_service.dto.OrderRequest;
@@ -19,9 +21,15 @@ import com.example.order_service.dto.ProductResponse;
 import com.example.order_service.entity.Order;
 import com.example.order_service.entity.OrderItem;
 import com.example.order_service.exception.InsufficientStockException;
+import com.example.order_service.messaging.EmailProducer;
 import com.example.order_service.messaging.InventoryProducer;
 import com.example.order_service.messaging.OrderEventProducer;
 import com.example.order_service.repository.OrderRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.ResourceAccessException;
@@ -31,10 +39,17 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class OrderService {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+    private static final Set<String> ALLOWED_STATUSES = Set.of(
+            "PENDING", "CONFIRMED", "SHIPPING", "COMPLETED", "CANCELLED"
+    );
 
     private final OrderRepository repository;
     private final ProductClient productClient;
@@ -42,6 +57,7 @@ public class OrderService {
     private final CustomerClient customerClient;
     private final InventoryProducer inventoryProducer;
     private final OrderEventProducer orderEventProducer;
+    private final EmailProducer emailProducer;
 
     public OrderService(
             OrderRepository repository,
@@ -49,13 +65,15 @@ public class OrderService {
             InventoryClient inventoryClient,
             CustomerClient customerClient,
             InventoryProducer inventoryProducer,
-            OrderEventProducer orderEventProducer) {
+            OrderEventProducer orderEventProducer,
+            EmailProducer emailProducer) {
         this.repository = repository;
         this.productClient = productClient;
         this.inventoryClient = inventoryClient;
         this.customerClient = customerClient;
         this.inventoryProducer = inventoryProducer;
         this.orderEventProducer = orderEventProducer;
+        this.emailProducer = emailProducer;
     }
 
     public ProductResponse getProduct(Long productId) {
@@ -94,6 +112,29 @@ public class OrderService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<OrderResponse> searchFiltered(String status, String phone, String search) {
+        String st = (status != null && !status.isBlank()) ? status.trim() : null;
+        String ph = (phone != null && !phone.isBlank()) ? phone.trim() : null;
+        String kw = (search != null && !search.isBlank()) ? search.trim() : null;
+        return repository.findFiltered(st, ph, kw, Sort.by(Sort.Direction.DESC, "id"))
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<OrderResponse> getPage(int page, int size, String status, String phone, String search) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        String st = (status != null && !status.isBlank()) ? status.trim() : null;
+        String ph = (phone != null && !phone.isBlank()) ? phone.trim() : null;
+        String kw = (search != null && !search.isBlank()) ? search.trim() : null;
+        return repository.findFilteredPage(
+                st, ph, kw, PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"))
+        ).map(this::toResponse);
+    }
+
     /**
      * Quy trình tạo đơn hàng kết hợp giao tiếp đồng bộ (RestClient) và bất đồng bộ (RabbitMQ):
      * 1. Gọi Product Service (8081) lấy thông tin & giá bán.
@@ -129,6 +170,12 @@ public class OrderService {
         for (OrderItemRequest item : request.items()) {
             // Bước 1: Gọi đồng bộ Product Service qua RestClient để lấy tên và đơn giá chuẩn
             ProductResponse product = productClient.getById(item.productId());
+            if (product == null) {
+                throw new ResourceNotFoundException("Không tìm thấy sản phẩm: " + item.productId());
+            }
+            if (Boolean.FALSE.equals(product.status())) {
+                throw new IllegalArgumentException("Sản phẩm '" + product.name() + "' hiện đã ngừng kinh doanh");
+            }
             requestedQtyByProduct.merge(product.id(), item.quantity(), Integer::sum);
             productNames.put(product.id(), product.name());
 
@@ -164,8 +211,8 @@ public class OrderService {
                 }
             }
         } catch (ResourceAccessException ex) {
-            // Nếu Inventory Service đang tạm ngừng (Test 2), vẫn cho lưu đơn và đẩy message vào Queue chờ xử lý sau
-            System.err.println("[OrderService] Inventory Service tạm ngừng - bỏ qua kiểm tra đồng bộ, đẩy message vào RabbitMQ chờ xử lý.");
+            // Nếu Inventory Service đang tạm ngừng, vẫn cho lưu đơn và đẩy message vào Queue chờ xử lý sau
+            log.warn("Inventory Service tạm ngừng - bỏ qua kiểm tra đồng bộ, đẩy message vào RabbitMQ chờ xử lý.");
         }
 
         // Bước 3: Kiểm tra & quy đổi điểm thưởng đồng bộ qua Customer Service (8084) nếu khách có đổi điểm
@@ -181,7 +228,7 @@ public class OrderService {
                     discount = discount.add(preview.discountAmount());
                 }
             } catch (ResourceAccessException ex) {
-                System.err.println("[OrderService] Customer Service tạm ngừng - bỏ qua đổi điểm tự động.");
+                log.warn("Customer Service tạm ngừng - bỏ qua đổi điểm tự động.");
                 usedPoints = 0;
             }
         }
@@ -233,6 +280,12 @@ public class OrderService {
                 saved.getPaymentMethod(),
                 saved.getNotes()
         ));
+        sendOrderEmail(
+                saved,
+                "Xác nhận đơn hàng #" + saved.getId(),
+                "Đơn hàng #" + saved.getId() + " (" + channel + ") tổng tiền "
+                        + finalAmount + " VND đã được tiếp nhận thành công."
+        );
 
         return toResponse(saved);
     }
@@ -279,17 +332,27 @@ public class OrderService {
     public OrderResponse update(Long id, OrderUpdateRequest request) {
         Order existing = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
+        String currentStatus = normalizeStatus(existing.getStatus());
+        if ("COMPLETED".equals(currentStatus) || "CANCELLED".equals(currentStatus)) {
+            throw new IllegalStateException("Đơn hàng đã hoàn thành hoặc đã hủy, không thể chỉnh sửa");
+        }
         existing.setCustomerName(request.customerName().trim());
         existing.setCustomerPhone(request.customerPhone().trim());
         existing.setShippingAddress(request.shippingAddress().trim());
         if (request.paymentMethod() != null && !request.paymentMethod().isBlank()) {
             existing.setPaymentMethod(request.paymentMethod().trim());
         }
-        if (request.status() != null && !request.status().isBlank()) {
-            existing.setStatus(request.status().trim());
-        }
         if (request.notes() != null) {
             existing.setNotes(request.notes().trim());
+        }
+        if (request.status() != null && !request.status().isBlank()) {
+            String target = normalizeStatus(request.status());
+            validateTargetStatus(target);
+            if ("CANCELLED".equals(target)) {
+                repository.save(existing);
+                return cancelOrder(id, request.notes());
+            }
+            existing.setStatus(target);
         }
         return toResponse(repository.save(existing));
     }
@@ -298,15 +361,120 @@ public class OrderService {
     public OrderResponse updateStatus(Long id, OrderStatusRequest request) {
         Order existing = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
-        existing.setStatus(request.status().trim());
-        return toResponse(repository.save(existing));
+        String currentStatus = normalizeStatus(existing.getStatus());
+        String targetStatus = normalizeStatus(request.status());
+        validateTargetStatus(targetStatus);
+
+        if ("CANCELLED".equals(targetStatus)) {
+            return cancelOrder(id, null);
+        }
+        if ("COMPLETED".equals(currentStatus) || "CANCELLED".equals(currentStatus)) {
+            throw new IllegalStateException("Không thể thay đổi trạng thái của đơn hàng đã hoàn thành hoặc đã hủy");
+        }
+        existing.setStatus(targetStatus);
+        Order saved = repository.save(existing);
+        if ("COMPLETED".equals(targetStatus)) {
+            sendOrderEmail(
+                    saved,
+                    "Đơn hàng #" + saved.getId() + " đã hoàn thành",
+                    "Cảm ơn quý khách " + saved.getCustomerName() + " đã mua sắm tại MITHORA MART."
+            );
+        }
+        return toResponse(saved);
+    }
+
+    /**
+     * Quy trình Hủy đơn hàng kết hợp kiểm tra trạng thái + RabbitMQ:
+     * 1. Không cho phép hủy đơn đã COMPLETED hoặc đã CANCELLED trước đó.
+     * 2. Cập nhật trạng thái đơn sang CANCELLED.
+     * 3. Gửi message hoàn tồn kho sang Inventory Service (inventory.restore.queue).
+     * 4. Gửi message hủy công nợ/giao dịch chờ sang Payment Service (payment.order.cancel.queue).
+     * 5. Gửi thông báo hủy đơn vào email.queue.
+     */
+    @Transactional
+    public OrderResponse cancelOrder(Long id, String reason) {
+        Order existing = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
+        String currentStatus = normalizeStatus(existing.getStatus());
+        if ("COMPLETED".equals(currentStatus)) {
+            throw new IllegalStateException("Đơn hàng đã hoàn thành, không thể hủy");
+        }
+        if ("CANCELLED".equals(currentStatus)) {
+            throw new IllegalStateException("Đơn hàng này đã được hủy trước đó");
+        }
+
+        existing.setStatus("CANCELLED");
+        String cleanReason = (reason != null && !reason.isBlank()) ? reason.trim() : null;
+        if (cleanReason != null) {
+            String prevNotes = existing.getNotes() != null && !existing.getNotes().isBlank()
+                    ? existing.getNotes() + " | "
+                    : "";
+            existing.setNotes(prevNotes + "Lý do hủy: " + cleanReason);
+        }
+        Order saved = repository.save(existing);
+
+        List<OrderStockMessage.OrderStockItem> restoreItems = buildStockItemsFromOrder(saved);
+        if (!restoreItems.isEmpty()) {
+            inventoryProducer.sendRestoreStockMessage(
+                    new OrderStockMessage(saved.getId(), saved.getCustomerName(), restoreItems)
+            );
+        }
+        orderEventProducer.sendOrderCancelPayment(
+                new OrderCancelPaymentMessage(saved.getId(), cleanReason)
+        );
+        sendOrderEmail(
+                saved,
+                "Thông báo hủy đơn hàng #" + saved.getId(),
+                "Đơn hàng #" + saved.getId() + " đã được hủy và hoàn lại tồn kho."
+        );
+        log.info("Đã hủy đơn hàng #{} và phát sự kiện hoàn kho/thông báo qua RabbitMQ", saved.getId());
+        return toResponse(saved);
     }
 
     @Transactional
     public void delete(Long id) {
-        if (!repository.existsById(id)) {
-            throw new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id);
+        Order existing = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
+        if ("COMPLETED".equalsIgnoreCase(existing.getStatus())) {
+            throw new IllegalStateException("Không được phép xóa đơn hàng đã hoàn thành");
         }
-        repository.deleteById(id);
+        repository.delete(existing);
+    }
+
+    private List<OrderStockMessage.OrderStockItem> buildStockItemsFromOrder(Order order) {
+        Map<Long, Integer> qtyMap = new LinkedHashMap<>();
+        if (order.getItems() != null) {
+            for (OrderItem item : order.getItems()) {
+                if (item.getProductId() != null && item.getQuantity() != null && item.getQuantity() > 0) {
+                    qtyMap.merge(item.getProductId(), item.getQuantity(), Integer::sum);
+                }
+            }
+        }
+        return qtyMap.entrySet().stream()
+                .map(entry -> new OrderStockMessage.OrderStockItem(entry.getKey(), entry.getValue()))
+                .toList();
+    }
+
+    private void sendOrderEmail(Order order, String subject, String content) {
+        try {
+            emailProducer.sendMessage(new EmailMessage(
+                    order.getCustomerPhone(),
+                    order.getCustomerName(),
+                    subject,
+                    content
+            ));
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo đơn #{} tới email.queue: {}", order.getId(), ex.getMessage());
+        }
+    }
+
+    private String normalizeStatus(String status) {
+        return status != null ? status.trim().toUpperCase(Locale.ROOT) : "";
+    }
+
+    private void validateTargetStatus(String status) {
+        if (!ALLOWED_STATUSES.contains(status)) {
+            throw new IllegalArgumentException("Trạng thái đơn hàng không hợp lệ: " + status);
+        }
     }
 }

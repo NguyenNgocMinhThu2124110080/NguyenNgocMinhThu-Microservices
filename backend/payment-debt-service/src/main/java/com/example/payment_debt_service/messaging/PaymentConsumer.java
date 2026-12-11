@@ -2,9 +2,12 @@ package com.example.payment_debt_service.messaging;
 
 import com.example.payment_debt_service.config.RabbitMQConfig;
 import com.example.payment_debt_service.dto.ImportPaymentMessage;
+import com.example.payment_debt_service.dto.OrderCancelPaymentMessage;
 import com.example.payment_debt_service.dto.OrderPaymentMessage;
 import com.example.payment_debt_service.dto.SalaryPaymentMessage;
 import com.example.payment_debt_service.service.PaymentDebtService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
@@ -15,6 +18,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class PaymentConsumer {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentConsumer.class);
+
     private final PaymentDebtService paymentDebtService;
 
     public PaymentConsumer(PaymentDebtService paymentDebtService) {
@@ -23,33 +28,48 @@ public class PaymentConsumer {
 
     @RabbitListener(queues = RabbitMQConfig.PAYMENT_ORDER_QUEUE)
     public void receiveOrderPayment(OrderPaymentMessage message) {
-        System.out.println("[PaymentConsumer] Nhận thanh toán/công nợ đơn hàng: " + message);
+        log.info("Nhận sự kiện thanh toán/công nợ đơn #{}", message != null ? message.orderId() : null);
         try {
             paymentDebtService.processOrderPayment(message);
         } catch (Exception ex) {
-            System.err.println("[PaymentConsumer] Lỗi xử lý đơn hàng: " + ex.getMessage());
+            log.error("Lỗi xử lý thanh toán đơn #{}: {}",
+                    message != null ? message.orderId() : null, ex.getMessage());
+            throw new AmqpRejectAndDontRequeueException(ex.getMessage(), ex);
+        }
+    }
+
+    @RabbitListener(queues = RabbitMQConfig.PAYMENT_ORDER_CANCEL_QUEUE)
+    public void receiveOrderCancelPayment(OrderCancelPaymentMessage message) {
+        log.info("Nhận sự kiện hủy công nợ/giao dịch chờ cho đơn #{}", message != null ? message.orderId() : null);
+        try {
+            paymentDebtService.cancelOrderPaymentAndDebt(message);
+        } catch (Exception ex) {
+            log.error("Lỗi xử lý hủy công nợ đơn #{}: {}",
+                    message != null ? message.orderId() : null, ex.getMessage());
             throw new AmqpRejectAndDontRequeueException(ex.getMessage(), ex);
         }
     }
 
     @RabbitListener(queues = RabbitMQConfig.PAYMENT_IMPORT_QUEUE)
     public void receiveImportPayment(ImportPaymentMessage message) {
-        System.out.println("[PaymentConsumer] Nhận thanh toán/công nợ phiếu nhập: " + message);
+        log.info("Nhận sự kiện thanh toán/công nợ phiếu nhập #{}", message != null ? message.receiptCode() : null);
         try {
             paymentDebtService.processImportPayment(message);
         } catch (Exception ex) {
-            System.err.println("[PaymentConsumer] Lỗi xử lý phiếu nhập: " + ex.getMessage());
+            log.error("Lỗi xử lý thanh toán phiếu nhập #{}: {}",
+                    message != null ? message.receiptCode() : null, ex.getMessage());
             throw new AmqpRejectAndDontRequeueException(ex.getMessage(), ex);
         }
     }
 
     @RabbitListener(queues = RabbitMQConfig.PAYMENT_SALARY_QUEUE)
     public void receiveSalaryPayment(SalaryPaymentMessage message) {
-        System.out.println("[PaymentConsumer] Nhận chi trả bảng lương: " + message);
+        log.info("Nhận sự kiện chi trả bảng lương #{}", message != null ? message.payrollId() : null);
         try {
             paymentDebtService.processSalaryPayment(message);
         } catch (Exception ex) {
-            System.err.println("[PaymentConsumer] Lỗi xử lý chi lương: " + ex.getMessage());
+            log.error("Lỗi xử lý chi lương #{}: {}",
+                    message != null ? message.payrollId() : null, ex.getMessage());
             throw new AmqpRejectAndDontRequeueException(ex.getMessage(), ex);
         }
     }

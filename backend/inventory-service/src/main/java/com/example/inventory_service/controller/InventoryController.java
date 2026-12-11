@@ -29,10 +29,16 @@ public class InventoryController {
         this.service = service;
     }
 
-    // Lấy toàn bộ danh sách tồn kho (thêm ?lowStock=true để lọc hàng sắp hết)
     @GetMapping
-    public List<InventoryResponse> getAll(@RequestParam(required = false) Boolean lowStock) {
-        return service.getAll(lowStock);
+    public List<InventoryResponse> getAll(
+            @RequestParam(required = false) Boolean lowStock,
+            @RequestParam(required = false) String search) {
+        return service.getAll(lowStock, search);
+    }
+
+    @GetMapping("/alerts")
+    public Map<String, Object> getStockAlerts() {
+        return service.getStockAlerts();
     }
 
     // Lấy bản ghi tồn kho theo ID dòng kho

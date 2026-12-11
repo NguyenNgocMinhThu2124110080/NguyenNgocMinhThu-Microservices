@@ -12,6 +12,8 @@ import com.example.inventory_service.entity.ImportReceiptItem;
 import com.example.inventory_service.exception.ResourceNotFoundException;
 import com.example.inventory_service.messaging.InventoryProducer;
 import com.example.inventory_service.repository.ImportReceiptRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +32,7 @@ import java.util.List;
 @Service
 public class ImportReceiptService {
 
+    private static final Logger log = LoggerFactory.getLogger(ImportReceiptService.class);
     private static final DateTimeFormatter CODE_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
 
     private final ImportReceiptRepository receiptRepository;
@@ -69,6 +72,9 @@ public class ImportReceiptService {
         SupplierSummary supplier = supplierClient.getById(request.supplierId());
         if (supplier == null) {
             throw new ResourceNotFoundException("Không tìm thấy nhà cung cấp: " + request.supplierId());
+        }
+        if (Boolean.FALSE.equals(supplier.active())) {
+            throw new IllegalArgumentException("Nhà cung cấp '" + supplier.name() + "' đã ngừng hợp tác");
         }
 
         ImportReceipt receipt = new ImportReceipt();
@@ -138,7 +144,7 @@ public class ImportReceiptService {
                     saved.getNote()
             ));
         } catch (Exception ex) {
-            System.err.println("[ImportReceiptService] Không gửi được message sang RabbitMQ: " + ex.getMessage());
+            log.error("Không gửi được message sang RabbitMQ cho phiếu nhập #{}: {}", saved.getReceiptCode(), ex.getMessage());
         }
 
         return toResponse(saved);

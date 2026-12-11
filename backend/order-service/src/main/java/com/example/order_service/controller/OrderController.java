@@ -9,11 +9,13 @@ import com.example.order_service.dto.OrderResponse;
 import com.example.order_service.dto.ProductResponse;
 import com.example.order_service.service.OrderService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -39,14 +41,19 @@ public class OrderController {
     @GetMapping
     public List<OrderResponse> getAll(
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String phone) {
-        if (status != null && !status.isBlank()) {
-            return service.getByStatus(status);
-        }
-        if (phone != null && !phone.isBlank()) {
-            return service.getByCustomerPhone(phone);
-        }
-        return service.getAll();
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String search) {
+        return service.searchFiltered(status, phone, search);
+    }
+
+    @GetMapping("/page")
+    public Page<OrderResponse> getPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String search) {
+        return service.getPage(page, size, status, phone, search);
     }
 
     @GetMapping("/{id}")
@@ -70,6 +77,14 @@ public class OrderController {
     @PatchMapping("/{id}/status")
     public OrderResponse updateStatus(@PathVariable Long id, @Valid @RequestBody OrderStatusRequest request) {
         return service.updateStatus(id, request);
+    }
+
+    @PostMapping("/{id}/cancel")
+    public OrderResponse cancelOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body) {
+        String reason = body != null ? body.get("reason") : null;
+        return service.cancelOrder(id, reason);
     }
 
     @DeleteMapping("/{id}")

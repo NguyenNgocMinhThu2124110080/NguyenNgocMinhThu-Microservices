@@ -8,6 +8,11 @@ import com.example.payment_debt_service.exception.ResourceNotFoundException;
 import com.example.payment_debt_service.repository.CustomerDebtRepository;
 import com.example.payment_debt_service.repository.PaymentTransactionRepository;
 import com.example.payment_debt_service.repository.SupplierDebtRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Service
 public class PaymentDebtService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentDebtService.class);
     private static final DateTimeFormatter CODE_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final AtomicInteger SEQ = new AtomicInteger(100);
 
@@ -43,15 +49,32 @@ public class PaymentDebtService {
     }
 
     public List<PaymentResponse> getAllPayments(String category, String status) {
-        List<PaymentTransaction> list;
-        if (category != null && !category.isBlank()) {
-            list = txRepository.findByCategoryOrderByIdDesc(category.trim());
-        } else if (status != null && !status.isBlank()) {
-            list = txRepository.findByStatusOrderByIdDesc(status.trim());
-        } else {
-            list = txRepository.findAllByOrderByIdDesc();
-        }
-        return list.stream().map(this::toPaymentResponse).toList();
+        return getAllPayments(category, status, null);
+    }
+
+    public List<PaymentResponse> getAllPayments(String category, String status, String search) {
+        String cat = (category != null && !category.isBlank()) ? category.trim() : null;
+        String st = (status != null && !status.isBlank()) ? status.trim() : null;
+        String kw = (search != null && !search.isBlank()) ? search.trim() : null;
+        return txRepository.findFiltered(cat, st, kw, Sort.by(Sort.Direction.DESC, "id"))
+                .stream().map(this::toPaymentResponse).toList();
+    }
+
+    public Page<PaymentResponse> getPaymentsPage(String category, String status, String search, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        String cat = (category != null && !category.isBlank()) ? category.trim() : null;
+        String st = (status != null && !status.isBlank()) ? status.trim() : null;
+        String kw = (search != null && !search.isBlank()) ? search.trim() : null;
+        return txRepository.findFilteredPage(
+                cat, st, kw, PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"))
+        ).map(this::toPaymentResponse);
+    }
+
+    public PaymentResponse getPaymentById(Long id) {
+        PaymentTransaction tx = txRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy giao dịch: " + id));
+        return toPaymentResponse(tx);
     }
 
     @Transactional
@@ -218,7 +241,7 @@ public class PaymentDebtService {
         BigDecimal customerReceivable = BigDecimal.ZERO;
         long openCustomerDebts = 0;
         for (CustomerDebt d : cDebts) {
-            if (!"PAID".equals(d.getStatus())) {
+            if (!"PAID".equals(d.getStatus()) && !"CANCELLED".equals(d.getStatus())) {
                 customerReceivable = customerReceivable.add(d.getRemainingAmount());
                 openCustomerDebts++;
             }
@@ -228,7 +251,7 @@ public class PaymentDebtService {
         BigDecimal supplierPayable = BigDecimal.ZERO;
         long openSupplierDebts = 0;
         for (SupplierDebt d : sDebts) {
-            if (!"PAID".equals(d.getStatus())) {
+            if (!"PAID".equals(d.getStatus()) && !"CANCELLED".equals(d.getStatus())) {
                 supplierPayable = supplierPayable.add(d.getRemainingAmount());
                 openSupplierDebts++;
             }
@@ -349,6 +372,41 @@ public class PaymentDebtService {
                 msg.netSalary(), msg.payrollId(), msg.employeeName(), null, null,
                 "Chi trả lương tháng " + msg.month() + " - " + msg.employeeName()
         );
+    }
+
+    /**
+     * Consumer RabbitMQ xử lý khi đơn hàng bị hủy: đóng công nợ khách hàng còn mở & hủy giao dịch PENDING.
+     */
+    @Transactional
+    public void cancelOrderPaymentAndDebt(OrderCancelPaymentMessage msg) {
+        if (msg == null || msg.orderId() == null) {
+            throw new IllegalArgumentException("Thiếu orderId trong message hủy thanh toán đơn hàng");
+        }
+        Long orderId = msg.orderId();
+
+        customerDebtRepository.findAll().stream()
+                .filter(d -> orderId.equals(d.getOrderId()))
+                .filter(d -> !"PAID".equals(d.getStatus()) && !"CANCELLED".equals(d.getStatus()))
+                .forEach(debt -> {
+                    debt.setStatus("CANCELLED");
+                    debt.setRemainingAmount(BigDecimal.ZERO);
+                    debt.setNote("Đơn hàng #" + orderId + " đã hủy"
+                            + (msg.reason() != null && !msg.reason().isBlank() ? " (" + msg.reason() + ")" : ""));
+                    debt.setUpdatedAt(LocalDateTime.now());
+                    customerDebtRepository.save(debt);
+                    log.info("Đã đóng công nợ khách hàng cho đơn hủy #{}", orderId);
+                });
+
+        txRepository.findAll().stream()
+                .filter(tx -> orderId.equals(tx.getReferenceId())
+                        && "SALE_RECEIPT".equals(tx.getCategory())
+                        && "PENDING".equals(tx.getStatus()))
+                .forEach(tx -> {
+                    tx.setStatus("CANCELLED");
+                    tx.setNote("Đã hủy cùng đơn hàng #" + orderId);
+                    txRepository.save(tx);
+                    log.info("Đã hủy giao dịch chờ {} của đơn #{}", tx.getTransactionCode(), orderId);
+                });
     }
 
     public String buildQrUrl(BigDecimal amount, String info) {

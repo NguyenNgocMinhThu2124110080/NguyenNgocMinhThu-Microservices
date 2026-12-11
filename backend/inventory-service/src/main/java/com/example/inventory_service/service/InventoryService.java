@@ -14,14 +14,19 @@ import com.example.inventory_service.exception.InsufficientStockException;
 import com.example.inventory_service.exception.ResourceNotFoundException;
 import com.example.inventory_service.repository.InventoryRepository;
 import com.example.inventory_service.repository.StockTransactionRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class InventoryService {
+
+    private static final Logger log = LoggerFactory.getLogger(InventoryService.class);
 
     private final InventoryRepository inventoryRepository;
     private final StockTransactionRepository transactionRepository;
@@ -37,13 +42,32 @@ public class InventoryService {
     }
 
     public List<InventoryResponse> getAll(Boolean lowStockOnly) {
+        return getAll(lowStockOnly, null);
+    }
+
+    public List<InventoryResponse> getAll(Boolean lowStockOnly, String search) {
         if (inventoryRepository.count() == 0) {
             trySyncFromProductService();
         }
+        String keyword = (search != null && !search.isBlank()) ? search.trim().toLowerCase() : null;
         return inventoryRepository.findAllByOrderByProductIdAsc().stream()
                 .map(this::toResponse)
                 .filter(res -> !Boolean.TRUE.equals(lowStockOnly) || res.lowStock())
+                .filter(res -> keyword == null || (res.productName() != null
+                        && res.productName().toLowerCase().contains(keyword)))
                 .toList();
+    }
+
+    public Map<String, Object> getStockAlerts() {
+        List<InventoryResponse> lowItems = getAll(true, null);
+        long outOfStockCount = lowItems.stream().filter(i -> i.quantity() <= 0).count();
+        long lowStockCount = lowItems.stream().filter(i -> i.quantity() > 0).count();
+        return Map.of(
+                "outOfStockCount", outOfStockCount,
+                "lowStockCount", lowStockCount,
+                "totalAlertItems", lowItems.size(),
+                "items", lowItems
+        );
     }
 
     public InventoryResponse getById(Long id) {
@@ -200,8 +224,8 @@ public class InventoryService {
             // Bước 3: Chống trừ trùng lặp (Idempotency) - nếu đơn này & sản phẩm này đã ghi EXPORT rồi thì bỏ qua
             if (transactionRepository.existsByOrderIdAndProductIdAndType(
                     message.orderId(), item.productId(), "EXPORT")) {
-                System.out.println("Consumer [Inventory] - Bỏ qua đơn #" + message.orderId()
-                        + " sản phẩm #" + item.productId() + " vì đã trừ kho trước đó.");
+                log.info("Bỏ qua đơn #{} sản phẩm #{} vì đã trừ kho trước đó",
+                        message.orderId(), item.productId());
                 continue;
             }
 
@@ -228,8 +252,50 @@ public class InventoryService {
                     -item.quantity(),
                     "Xuất kho cho đơn hàng #" + message.orderId()
             );
-            System.out.println("Consumer [Inventory] - Đã trừ " + item.quantity()
-                    + " sản phẩm [" + saved.getProductName() + "], tồn mới: " + saved.getQuantity());
+            log.info("Đã trừ {} sản phẩm [{}] cho đơn #{}, tồn mới: {}",
+                    item.quantity(), saved.getProductName(), message.orderId(), saved.getQuantity());
+        }
+    }
+
+    /**
+     * Hoàn tồn kho khi đơn hàng bị hủy (chống trùng lặp message với type = RESTORE).
+     */
+    @Transactional
+    public void restoreStockForOrder(OrderStockMessage message) {
+        if (message == null || message.orderId() == null) {
+            throw new IllegalArgumentException("Thiếu mã đơn hàng (orderId) trong message hoàn kho");
+        }
+        if (message.items() == null || message.items().isEmpty()) {
+            throw new IllegalArgumentException("Danh sách sản phẩm hoàn kho trống cho đơn #" + message.orderId());
+        }
+
+        for (OrderStockMessage.OrderStockItem item : message.items()) {
+            if (item == null || item.productId() == null || item.quantity() == null || item.quantity() <= 0) {
+                throw new IllegalArgumentException("Thông tin sản phẩm hoàn kho không hợp lệ trong đơn #" + message.orderId());
+            }
+
+            if (transactionRepository.existsByOrderIdAndProductIdAndType(
+                    message.orderId(), item.productId(), "RESTORE")) {
+                log.info("Bỏ qua hoàn kho đơn #{} sản phẩm #{} vì đã hoàn kho trước đó",
+                        message.orderId(), item.productId());
+                continue;
+            }
+
+            Inventory inventory = findOrSyncByProductId(item.productId());
+            int currentQty = inventory.getQuantity() != null ? inventory.getQuantity() : 0;
+            inventory.setQuantity(currentQty + item.quantity());
+            inventory.setUpdatedAt(LocalDateTime.now());
+            Inventory saved = inventoryRepository.save(inventory);
+
+            recordTransaction(
+                    saved,
+                    message.orderId(),
+                    "RESTORE",
+                    item.quantity(),
+                    "Hoàn kho do hủy đơn hàng #" + message.orderId()
+            );
+            log.info("Đã hoàn {} sản phẩm [{}] cho đơn hủy #{}, tồn mới: {}",
+                    item.quantity(), saved.getProductName(), message.orderId(), saved.getQuantity());
         }
     }
 
