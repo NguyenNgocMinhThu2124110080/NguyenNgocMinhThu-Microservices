@@ -2,6 +2,7 @@ package com.example.order_service.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
 import java.util.List;
 
 public record OrderRequest(
@@ -24,5 +25,19 @@ public record OrderRequest(
         String notes,
 
         @NotEmpty(message = "Đơn hàng phải có sản phẩm")
-        List<@NotNull @Valid OrderItemRequest> items
+        List<@NotNull @Valid OrderItemRequest> items,
+
+        Long customerId,
+
+        @Min(value = 0, message = "Số điểm đổi không được âm")
+        Integer usedPoints,
+
+        @PositiveOrZero(message = "Giảm giá không được âm")
+        BigDecimal discountAmount,
+
+        @PositiveOrZero(message = "Số tiền thanh toán trước không được âm")
+        BigDecimal paidAmount,
+
+        @Size(max = 20)
+        String orderChannel
 ) {}

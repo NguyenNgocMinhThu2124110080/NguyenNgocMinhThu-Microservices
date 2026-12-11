@@ -24,6 +24,12 @@ public class RabbitMQConfig {
     public static final String INVENTORY_QUEUE = "inventory.queue";
     public static final String INVENTORY_ROUTING_KEY = "inventory.deduct";
 
+    // Kênh RabbitMQ dùng cho Câu E (Order -> Customer Points & Payment/Debt)
+    public static final String CUSTOMER_POINTS_QUEUE = "customer.points.queue";
+    public static final String CUSTOMER_POINTS_ROUTING_KEY = "customer.points";
+    public static final String PAYMENT_ORDER_QUEUE = "payment.order.queue";
+    public static final String PAYMENT_ORDER_ROUTING_KEY = "payment.order";
+
     @Bean
     public Queue emailQueue() {
         return new Queue(QUEUE_NAME, true);
@@ -53,6 +59,30 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(inventoryQueue)
                 .to(orderExchange)
                 .with(INVENTORY_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue customerPointsQueue() {
+        return new Queue(CUSTOMER_POINTS_QUEUE, true);
+    }
+
+    @Bean
+    public Binding customerPointsBinding(Queue customerPointsQueue, DirectExchange orderExchange) {
+        return BindingBuilder.bind(customerPointsQueue)
+                .to(orderExchange)
+                .with(CUSTOMER_POINTS_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue paymentOrderQueue() {
+        return new Queue(PAYMENT_ORDER_QUEUE, true);
+    }
+
+    @Bean
+    public Binding paymentOrderBinding(Queue paymentOrderQueue, DirectExchange orderExchange) {
+        return BindingBuilder.bind(paymentOrderQueue)
+                .to(orderExchange)
+                .with(PAYMENT_ORDER_ROUTING_KEY);
     }
 
     /**

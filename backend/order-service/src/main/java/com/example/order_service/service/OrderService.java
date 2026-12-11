@@ -4,10 +4,14 @@ import com.example.order_service.dto.OrderStatusRequest;
 import com.example.order_service.dto.OrderUpdateRequest;
 import com.example.order_service.exception.ResourceNotFoundException;
 
+import com.example.order_service.client.CustomerClient;
 import com.example.order_service.client.InventoryClient;
 import com.example.order_service.client.ProductClient;
+import com.example.order_service.dto.CustomerPointsMessage;
+import com.example.order_service.dto.CustomerRedeemPreview;
 import com.example.order_service.dto.InventoryResponse;
 import com.example.order_service.dto.OrderItemRequest;
+import com.example.order_service.dto.OrderPaymentMessage;
 import com.example.order_service.dto.OrderRequest;
 import com.example.order_service.dto.OrderResponse;
 import com.example.order_service.dto.OrderStockMessage;
@@ -16,6 +20,7 @@ import com.example.order_service.entity.Order;
 import com.example.order_service.entity.OrderItem;
 import com.example.order_service.exception.InsufficientStockException;
 import com.example.order_service.messaging.InventoryProducer;
+import com.example.order_service.messaging.OrderEventProducer;
 import com.example.order_service.repository.OrderRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,17 +39,23 @@ public class OrderService {
     private final OrderRepository repository;
     private final ProductClient productClient;
     private final InventoryClient inventoryClient;
+    private final CustomerClient customerClient;
     private final InventoryProducer inventoryProducer;
+    private final OrderEventProducer orderEventProducer;
 
     public OrderService(
             OrderRepository repository,
             ProductClient productClient,
             InventoryClient inventoryClient,
-            InventoryProducer inventoryProducer) {
+            CustomerClient customerClient,
+            InventoryProducer inventoryProducer,
+            OrderEventProducer orderEventProducer) {
         this.repository = repository;
         this.productClient = productClient;
         this.inventoryClient = inventoryClient;
+        this.customerClient = customerClient;
         this.inventoryProducer = inventoryProducer;
+        this.orderEventProducer = orderEventProducer;
     }
 
     public ProductResponse getProduct(Long productId) {
@@ -88,24 +99,27 @@ public class OrderService {
      * 1. Gọi Product Service (8081) lấy thông tin & giá bán.
      * 2. Gọi Inventory Service (8083) kiểm tra tồn kho (nếu service kho đang tạm tắt thì bỏ qua bước chặn,
      *    để đơn vẫn tạo được và message chờ sẵn trong RabbitMQ).
-     * 3. Lưu đơn hàng vào SQL Server (order_db).
-     * 4. Gửi OrderStockMessage qua RabbitMQ để Inventory Service trừ kho bất đồng bộ.
+     * 3. Gọi Customer Service (8084) kiểm tra đổi điểm thưởng nếu có (usedPoints > 0).
+     * 4. Lưu đơn hàng vào SQL Server (order_db).
+     * 5. Gửi các message bất đồng bộ qua RabbitMQ tới Inventory (trừ kho), Customer (cộng/trừ điểm) và Payment (thu/công nợ).
      */
     @Transactional
     public OrderResponse createOrder(OrderRequest request) {
-        BigDecimal totalAmount = BigDecimal.ZERO;
+        BigDecimal subtotalAmount = BigDecimal.ZERO;
 
         Order order = new Order();
         order.setCustomerName(request.customerName());
         order.setCustomerPhone(request.customerPhone());
         order.setShippingAddress(request.shippingAddress());
-        order.setPaymentMethod(
-                request.paymentMethod() != null && !request.paymentMethod().isBlank()
-                        ? request.paymentMethod()
-                        : "COD"
-        );
+        String paymentMethod = request.paymentMethod() != null && !request.paymentMethod().isBlank()
+                ? request.paymentMethod().trim()
+                : "COD";
+        order.setPaymentMethod(paymentMethod);
+        String channel = request.orderChannel() != null && !request.orderChannel().isBlank()
+                ? request.orderChannel().trim().toUpperCase()
+                : "ONLINE";
+        order.setOrderChannel(channel);
         order.setNotes(request.notes());
-        order.setStatus("PENDING");
         order.setOrderDate(LocalDateTime.now());
 
         // Gom tổng số lượng đặt theo từng productId (tránh trường hợp 1 đơn chọn trùng 1 SP nhiều dòng)
@@ -118,10 +132,10 @@ public class OrderService {
             requestedQtyByProduct.merge(product.id(), item.quantity(), Integer::sum);
             productNames.put(product.id(), product.name());
 
-            // Tính thành tiền từng dòng và cộng vào tổng tiền đơn hàng
+            // Tính thành tiền từng dòng và cộng vào tổng tiền hàng
             BigDecimal amount = product.price()
                     .multiply(BigDecimal.valueOf(item.quantity()));
-            totalAmount = totalAmount.add(amount);
+            subtotalAmount = subtotalAmount.add(amount);
 
             // Tạo chi tiết đơn hàng (OrderItem)
             OrderItem orderItem = new OrderItem();
@@ -154,18 +168,71 @@ public class OrderService {
             System.err.println("[OrderService] Inventory Service tạm ngừng - bỏ qua kiểm tra đồng bộ, đẩy message vào RabbitMQ chờ xử lý.");
         }
 
-        order.setTotalAmount(totalAmount);
+        // Bước 3: Kiểm tra & quy đổi điểm thưởng đồng bộ qua Customer Service (8084) nếu khách có đổi điểm
+        Long customerId = request.customerId();
+        int usedPoints = request.usedPoints() != null ? request.usedPoints() : 0;
+        BigDecimal discount = request.discountAmount() != null ? request.discountAmount() : BigDecimal.ZERO;
 
-        // Bước 3: Lưu đơn hàng xuống database SQL Server để lấy orderId
+        if (usedPoints > 0) {
+            try {
+                CustomerRedeemPreview preview = customerClient.previewRedeem(customerId, request.customerPhone(), usedPoints);
+                if (preview != null) {
+                    customerId = preview.customerId();
+                    discount = discount.add(preview.discountAmount());
+                }
+            } catch (ResourceAccessException ex) {
+                System.err.println("[OrderService] Customer Service tạm ngừng - bỏ qua đổi điểm tự động.");
+                usedPoints = 0;
+            }
+        }
+
+        if (discount.compareTo(subtotalAmount) > 0) {
+            discount = subtotalAmount;
+        }
+        BigDecimal finalAmount = subtotalAmount.subtract(discount);
+        BigDecimal paidAmount = request.paidAmount() != null ? request.paidAmount() : finalAmount;
+        if (paidAmount.compareTo(finalAmount) > 0) {
+            paidAmount = finalAmount;
+        }
+
+        order.setCustomerId(customerId);
+        order.setUsedPoints(usedPoints);
+        order.setDiscountAmount(discount);
+        order.setFinalAmount(finalAmount);
+        order.setPaidAmount(paidAmount);
+        order.setTotalAmount(finalAmount);
+        order.setStatus("POS".equals(channel) && paidAmount.compareTo(finalAmount) >= 0 ? "COMPLETED" : "PENDING");
+
+        // Bước 4: Lưu đơn hàng xuống database SQL Server để lấy orderId
         Order saved = repository.save(order);
 
-        // Bước 4: Gửi yêu cầu trừ tồn kho bất đồng bộ sang RabbitMQ (Exchange "order.exchange", Routing Key "inventory.deduct")
+        // Bước 5a: Gửi yêu cầu trừ tồn kho bất đồng bộ sang RabbitMQ (Exchange "order.exchange", Routing Key "inventory.deduct")
         List<OrderStockMessage.OrderStockItem> stockItems = requestedQtyByProduct.entrySet().stream()
                 .map(entry -> new OrderStockMessage.OrderStockItem(entry.getKey(), entry.getValue()))
                 .toList();
         inventoryProducer.sendDeductStockMessage(
                 new OrderStockMessage(saved.getId(), saved.getCustomerName(), stockItems)
         );
+
+        // Bước 5b & 5c: Gửi sự kiện tích điểm (Customer) & thanh toán/công nợ (Payment & Debt) qua RabbitMQ
+        orderEventProducer.sendCustomerPoints(new CustomerPointsMessage(
+                saved.getId(),
+                saved.getCustomerId(),
+                saved.getCustomerName(),
+                saved.getCustomerPhone(),
+                finalAmount,
+                usedPoints
+        ));
+        orderEventProducer.sendOrderPayment(new OrderPaymentMessage(
+                saved.getId(),
+                saved.getCustomerId(),
+                saved.getCustomerName(),
+                saved.getCustomerPhone(),
+                finalAmount,
+                paidAmount,
+                saved.getPaymentMethod(),
+                saved.getNotes()
+        ));
 
         return toResponse(saved);
     }
@@ -183,17 +250,28 @@ public class OrderService {
                 ))
                 .toList();
 
+        BigDecimal total = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
+        BigDecimal discount = order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal finalAmt = order.getFinalAmount() != null ? order.getFinalAmount() : total;
+        BigDecimal paidAmt = order.getPaidAmount() != null ? order.getPaidAmount() : finalAmt;
+
         return new OrderResponse(
                 order.getId(),
                 order.getCustomerName(),
                 order.getCustomerPhone(),
                 order.getShippingAddress(),
                 order.getPaymentMethod(),
-                order.getTotalAmount(),
+                total,
                 order.getStatus(),
                 order.getNotes(),
                 order.getOrderDate(),
-                itemResponses
+                itemResponses,
+                order.getCustomerId(),
+                order.getOrderChannel() != null ? order.getOrderChannel() : "ONLINE",
+                order.getUsedPoints() != null ? order.getUsedPoints() : 0,
+                discount,
+                finalAmt,
+                paidAmt
         );
     }
 

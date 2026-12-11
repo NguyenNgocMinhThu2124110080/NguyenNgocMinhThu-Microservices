@@ -22,6 +22,11 @@ public class RabbitMQConfig {
     public static final String INVENTORY_QUEUE = "inventory.queue";
     public static final String INVENTORY_ROUTING_KEY = "inventory.deduct";
 
+    // Kênh RabbitMQ từ Inventory Service -> Payment & Debt Service (phiếu nhập hàng & công nợ NCC)
+    public static final String INVENTORY_EXCHANGE = "inventory.exchange";
+    public static final String PAYMENT_IMPORT_QUEUE = "payment.import.queue";
+    public static final String PAYMENT_IMPORT_ROUTING_KEY = "payment.import";
+
     /**
      * DirectExchange: chuyển tiếp message tới đúng Queue khớp chính xác Routing Key.
      * durable = true: giữ lại Exchange khi RabbitMQ khởi động lại.
@@ -48,6 +53,23 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(inventoryQueue)
                 .to(orderExchange)
                 .with(INVENTORY_ROUTING_KEY);
+    }
+
+    @Bean
+    public DirectExchange inventoryExchange() {
+        return new DirectExchange(INVENTORY_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue paymentImportQueue() {
+        return new Queue(PAYMENT_IMPORT_QUEUE, true);
+    }
+
+    @Bean
+    public Binding paymentImportBinding(Queue paymentImportQueue, DirectExchange inventoryExchange) {
+        return BindingBuilder.bind(paymentImportQueue)
+                .to(inventoryExchange)
+                .with(PAYMENT_IMPORT_ROUTING_KEY);
     }
 
     /**

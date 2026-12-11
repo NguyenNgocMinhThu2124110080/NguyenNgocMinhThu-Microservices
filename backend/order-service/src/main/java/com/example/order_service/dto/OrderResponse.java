@@ -14,7 +14,13 @@ public record OrderResponse(
         String status,
         String notes,
         LocalDateTime orderDate,
-        List<OrderItemResponse> items
+        List<OrderItemResponse> items,
+        Long customerId,
+        String orderChannel,
+        Integer usedPoints,
+        BigDecimal discountAmount,
+        BigDecimal finalAmount,
+        BigDecimal paidAmount
 ) {
     public record OrderItemResponse(
             Long id,
