@@ -34,6 +34,17 @@ const ADMIN_NAV_ITEMS = [
     ),
   },
   {
+    to: "/admin/suppliers",
+    label: "Nhà cung cấp",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 7h13v10H3zM16 10h4l1 2v5h-5z" />
+        <circle cx="7.5" cy="17.5" r="1.5" />
+        <circle cx="17.5" cy="17.5" r="1.5" />
+      </svg>
+    ),
+  },
+  {
     to: "/admin/products",
     label: "Sản phẩm",
     icon: (
@@ -44,12 +55,53 @@ const ADMIN_NAV_ITEMS = [
     ),
   },
   {
+    to: "/admin/inventory",
+    label: "Kho & Nhập hàng",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z" />
+        <path d="M9 21V12h6v9" />
+      </svg>
+    ),
+  },
+  {
     to: "/admin/orders",
-    label: "Đơn hàng",
+    label: "Đơn hàng & POS",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="4" y="3" width="16" height="18" rx="2" />
         <path d="M8 8h8M8 12h8M8 16h5" />
+      </svg>
+    ),
+  },
+  {
+    to: "/admin/customers",
+    label: "Khách hàng & Điểm",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="9" cy="7" r="4" />
+        <path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2" />
+        <path d="M19 8v6M16 11h6" />
+      </svg>
+    ),
+  },
+  {
+    to: "/admin/payments",
+    label: "Thanh toán & Nợ",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="2" y="5" width="20" height="14" rx="2" />
+        <path d="M2 10h20" />
+      </svg>
+    ),
+  },
+  {
+    to: "/admin/employees",
+    label: "Nhân sự & Lương",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="7" r="4" />
+        <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
       </svg>
     ),
   },

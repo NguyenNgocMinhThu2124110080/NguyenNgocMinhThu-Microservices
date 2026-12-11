@@ -2,14 +2,18 @@ import { useEffect, useState } from "react";
 import { productService } from "../../services/productService";
 import { categoryService } from "../../services/categoryService";
 import { brandService } from "../../services/brandService";
+import { supplierService } from "../../services/supplierService";
 import { formatCurrency, parseApiError } from "../../utils/formatters";
 
 const EMPTY_FORM = {
   name: "",
+  sku: "",
+  importPrice: "",
   price: "",
   quantity: "",
   categoryId: "",
   brandId: "",
+  supplierId: "",
   status: "true",
   imageUrl: "",
   description: "",
@@ -19,6 +23,7 @@ export default function ProductManagePage() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -39,14 +44,16 @@ export default function ProductManagePage() {
     try {
       setLoading(true);
       setPageError("");
-      const [prods, cats, brs] = await Promise.all([
+      const [prods, cats, brs, sups] = await Promise.all([
         productService.getAll(),
         categoryService.getAll(),
         brandService.getAll(),
+        supplierService.getAll().catch(() => []),
       ]);
       setProducts(prods);
       setCategories(cats);
       setBrands(brs);
+      setSuppliers(sups);
     } catch (error) {
       setPageError(parseApiError(error, "Không thể tải danh sách sản phẩm.").message);
     } finally {
@@ -58,15 +65,17 @@ export default function ProductManagePage() {
     let active = true;
     async function initLoad() {
       try {
-        const [prods, cats, brs] = await Promise.all([
+        const [prods, cats, brs, sups] = await Promise.all([
           productService.getAll(),
           categoryService.getAll(),
           brandService.getAll(),
+          supplierService.getAll().catch(() => []),
         ]);
         if (active) {
           setProducts(prods);
           setCategories(cats);
           setBrands(brs);
+          setSuppliers(sups);
           setPageError("");
         }
       } catch (error) {
@@ -108,10 +117,13 @@ export default function ProductManagePage() {
 
     const payload = {
       name: formData.name.trim(),
+      sku: formData.sku.trim() || null,
+      importPrice: formData.importPrice === "" ? null : Number(formData.importPrice),
       price: formData.price === "" ? null : Number(formData.price),
       quantity: formData.quantity === "" ? null : Number(formData.quantity),
       categoryId: formData.categoryId === "" ? null : Number(formData.categoryId),
       brandId: formData.brandId === "" ? null : Number(formData.brandId),
+      supplierId: formData.supplierId === "" ? null : Number(formData.supplierId),
       status: formData.status === "true",
       imageUrl: formData.imageUrl.trim() || null,
       description: formData.description.trim() || null,
@@ -146,10 +158,13 @@ export default function ProductManagePage() {
       setEditingId(data.id);
       setFormData({
         name: data.name || "",
+        sku: data.sku || "",
+        importPrice: data.importPrice ?? "",
         price: data.price ?? "",
         quantity: data.quantity ?? "",
         categoryId: data.categoryId ? String(data.categoryId) : "",
         brandId: data.brandId ? String(data.brandId) : "",
+        supplierId: data.supplierId ? String(data.supplierId) : "",
         status: data.status === false ? "false" : "true",
         imageUrl: data.imageUrl || "",
         description: data.description || "",
@@ -238,6 +253,45 @@ export default function ProductManagePage() {
                 className={fieldErrors.name ? "input-invalid" : ""}
               />
               {fieldErrors.name && <span className="field-error">{fieldErrors.name}</span>}
+            </div>
+
+            <div className="form-row-2">
+              <div className="form-field">
+                <label htmlFor="prod-sku">Mã vạch / SKU</label>
+                <input
+                  id="prod-sku"
+                  name="sku"
+                  type="text"
+                  placeholder="Ví dụ: SKU-8934563"
+                  value={formData.sku}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="prod-importPrice">Giá nhập (VNĐ)</label>
+                <input
+                  id="prod-importPrice"
+                  name="importPrice"
+                  type="number"
+                  step="any"
+                  placeholder="25000"
+                  value={formData.importPrice}
+                  onChange={handleChange}
+                />
+              </div>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="prod-supplier">Nhà cung cấp</label>
+              <select id="prod-supplier" name="supplierId" value={formData.supplierId} onChange={handleChange}>
+                <option value="">-- Không chọn NCC --</option>
+                {suppliers.map((sup) => (
+                  <option key={sup.id} value={sup.id}>
+                    {sup.code} - {sup.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="form-row-2">
@@ -393,9 +447,9 @@ export default function ProductManagePage() {
                   }}
                 />
                 <div>
-                  <div><strong>{detailProduct.name}</strong></div>
-                  <div>Loại: {detailProduct.categoryName || "—"} | Hãng: {detailProduct.brandName || "—"}</div>
-                  <div>Giá: <strong style={{ color: "var(--coral-accent)" }}>{formatCurrency(detailProduct.price)}</strong></div>
+                  <div><strong>{detailProduct.name}</strong> {detailProduct.sku ? `(${detailProduct.sku})` : ""}</div>
+                  <div>Loại: {detailProduct.categoryName || "—"} | Hãng: {detailProduct.brandName || "—"} {detailProduct.supplierName ? `| NCC: ${detailProduct.supplierName}` : ""}</div>
+                  <div>Giá bán: <strong style={{ color: "var(--coral-accent)" }}>{formatCurrency(detailProduct.price)}</strong> {detailProduct.importPrice ? `(Giá nhập: ${formatCurrency(detailProduct.importPrice)})` : ""}</div>
                   <div>Tồn kho: {detailProduct.quantity} | {detailProduct.status !== false ? "Đang bán" : "Ngừng bán"}</div>
                 </div>
               </div>
