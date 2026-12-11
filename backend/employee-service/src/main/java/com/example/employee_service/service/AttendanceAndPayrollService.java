@@ -10,6 +10,8 @@ import com.example.employee_service.messaging.EmployeeProducer;
 import com.example.employee_service.repository.AttendanceRepository;
 import com.example.employee_service.repository.EmployeeRepository;
 import com.example.employee_service.repository.PayrollRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,8 @@ import java.util.List;
  */
 @Service
 public class AttendanceAndPayrollService {
+
+    private static final Logger log = LoggerFactory.getLogger(AttendanceAndPayrollService.class);
 
     private final AttendanceRepository attendanceRepository;
     private final PayrollRepository payrollRepository;
@@ -237,7 +241,7 @@ public class AttendanceAndPayrollService {
                     "Chi trả lương tháng " + saved.getMonth()
             ));
         } catch (Exception ex) {
-            System.err.println("[AttendanceAndPayrollService] Không gửi được message chi lương: " + ex.getMessage());
+            log.error("Không gửi được message chi lương cho bảng lương #{}: {}", saved.getId(), ex.getMessage());
         }
         return toPayrollResponse(saved);
     }

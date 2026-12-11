@@ -3,6 +3,8 @@ package com.example.customer_service.messaging;
 import com.example.customer_service.config.RabbitMQConfig;
 import com.example.customer_service.dto.CustomerPointsMessage;
 import com.example.customer_service.service.CustomerService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
@@ -13,6 +15,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class CustomerConsumer {
 
+    private static final Logger log = LoggerFactory.getLogger(CustomerConsumer.class);
+
     private final CustomerService customerService;
 
     public CustomerConsumer(CustomerService customerService) {
@@ -21,12 +25,12 @@ public class CustomerConsumer {
 
     @RabbitListener(queues = RabbitMQConfig.CUSTOMER_POINTS_QUEUE)
     public void handleOrderPoints(CustomerPointsMessage message) {
-        System.out.println("[CustomerConsumer] Nhận xử lý điểm thưởng đơn hàng: " + message);
+        log.info("Nhận xử lý điểm thưởng cho đơn #{}", message != null ? message.orderId() : null);
         try {
             customerService.processOrderPoints(message);
-            System.out.println("[CustomerConsumer] Đã cập nhật điểm cho đơn #" + message.orderId());
+            log.info("Đã cập nhật điểm cho đơn #{}", message.orderId());
         } catch (Exception ex) {
-            System.err.println("[CustomerConsumer] Lỗi xử lý điểm thưởng: " + ex.getMessage());
+            log.error("Lỗi xử lý điểm thưởng đơn #{}: {}", message != null ? message.orderId() : null, ex.getMessage());
             throw new AmqpRejectAndDontRequeueException(ex.getMessage(), ex);
         }
     }

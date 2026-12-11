@@ -1,6 +1,7 @@
 package com.example.product_service.dto;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 public record ProductResponse(
         Long id,
@@ -9,6 +10,7 @@ public record ProductResponse(
         Integer quantity,
         String description,
         String imageUrl,
+        List<String> imageUrls,
         Boolean status,
         Long categoryId,
         String categoryName,

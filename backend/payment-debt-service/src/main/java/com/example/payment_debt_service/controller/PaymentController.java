@@ -5,6 +5,7 @@ import com.example.payment_debt_service.dto.PaymentResponse;
 import com.example.payment_debt_service.dto.PaymentSummaryResponse;
 import com.example.payment_debt_service.service.PaymentDebtService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -26,8 +27,24 @@ public class PaymentController {
     @GetMapping
     public List<PaymentResponse> getAll(
             @RequestParam(required = false) String category,
-            @RequestParam(required = false) String status) {
-        return service.getAllPayments(category, status);
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search) {
+        return service.getAllPayments(category, status, search);
+    }
+
+    @GetMapping("/page")
+    public Page<PaymentResponse> getPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search) {
+        return service.getPaymentsPage(category, status, search, page, size);
+    }
+
+    @GetMapping("/{id}")
+    public PaymentResponse getById(@PathVariable Long id) {
+        return service.getPaymentById(id);
     }
 
     @GetMapping("/summary")

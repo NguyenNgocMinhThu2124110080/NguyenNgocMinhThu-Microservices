@@ -11,6 +11,7 @@ export default function ProductDetailPage() {
   const { addToCart } = useOutletContext() || {};
 
   const [product, setProduct] = useState(null);
+  const [selectedImage, setSelectedImage] = useState("");
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -33,6 +34,8 @@ export default function ProductDetailPage() {
           quantity: liveStock ? liveStock.quantity : data.quantity,
         };
         setProduct(merged);
+        const firstImg = data.imageUrl || (data.imageUrls && data.imageUrls[0]) || "";
+        setSelectedImage(firstImg);
 
         if (data.categoryId) {
           const sameCat = await productService.getAll({ categoryId: data.categoryId });
@@ -109,14 +112,36 @@ export default function ProductDetailPage() {
       )}
 
       <section className="product-detail-card">
-        <div className="product-detail-media">
-          <img
-            src={product.imageUrl || "/images/default-product.jpg"}
-            alt={product.name}
-            onError={(e) => {
-              e.currentTarget.src = "/images/default-product.jpg";
-            }}
-          />
+        <div>
+          <div className="product-detail-media">
+            <img
+              src={selectedImage || product.imageUrl || "/images/default-product.jpg"}
+              alt={product.name}
+              onError={(e) => {
+                e.currentTarget.src = "/images/default-product.jpg";
+              }}
+            />
+          </div>
+          {product.imageUrls && product.imageUrls.length > 1 && (
+            <div className="detail-gallery-strip" style={{ marginTop: 10 }}>
+              {product.imageUrls.map((url, idx) => (
+                <button
+                  key={`${url}-${idx}`}
+                  type="button"
+                  className={`detail-thumb-btn ${(selectedImage || product.imageUrl) === url ? "active" : ""}`}
+                  onClick={() => setSelectedImage(url)}
+                >
+                  <img
+                    src={url}
+                    alt={`${product.name} ${idx + 1}`}
+                    onError={(e) => {
+                      e.currentTarget.src = "/images/default-product.jpg";
+                    }}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="product-detail-info">

@@ -16,6 +16,7 @@ const EMPTY_FORM = {
   supplierId: "",
   status: "true",
   imageUrl: "",
+  imageUrls: [],
   description: "",
 };
 
@@ -26,6 +27,7 @@ export default function ProductManagePage() {
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
 
   const [keyword, setKeyword] = useState("");
   const [filterCategoryId, setFilterCategoryId] = useState("");
@@ -109,12 +111,60 @@ export default function ProductManagePage() {
     }
   }
 
+  async function handleImageFilesChange(e) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setFormError("");
+    try {
+      setUploadingImages(true);
+      const uploadedUrls = await productService.uploadImages(files);
+      setFormData((prev) => {
+        const merged = Array.from(new Set([...(prev.imageUrls || []), ...uploadedUrls]));
+        return {
+          ...prev,
+          imageUrl: prev.imageUrl || merged[0] || "",
+          imageUrls: merged,
+        };
+      });
+    } catch (error) {
+      setFormError(parseApiError(error, "Không thể tải ảnh sản phẩm lên.").message);
+    } finally {
+      setUploadingImages(false);
+      e.target.value = "";
+    }
+  }
+
+  function handleSetMainImage(url) {
+    setFormData((prev) => {
+      const rest = (prev.imageUrls || []).filter((item) => item !== url);
+      return {
+        ...prev,
+        imageUrl: url,
+        imageUrls: [url, ...rest],
+      };
+    });
+  }
+
+  function handleRemoveImage(url) {
+    setFormData((prev) => {
+      const nextList = (prev.imageUrls || []).filter((item) => item !== url);
+      const nextMain = prev.imageUrl === url ? nextList[0] || "" : prev.imageUrl;
+      return {
+        ...prev,
+        imageUrl: nextMain,
+        imageUrls: nextList,
+      };
+    });
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setFormError("");
     setFieldErrors({});
     setSuccessMsg("");
 
+    const gallery = formData.imageUrls || [];
+    const mainImage = formData.imageUrl || gallery[0] || null;
     const payload = {
       name: formData.name.trim(),
       sku: formData.sku.trim() || null,
@@ -125,7 +175,8 @@ export default function ProductManagePage() {
       brandId: formData.brandId === "" ? null : Number(formData.brandId),
       supplierId: formData.supplierId === "" ? null : Number(formData.supplierId),
       status: formData.status === "true",
-      imageUrl: formData.imageUrl.trim() || null,
+      imageUrl: mainImage,
+      imageUrls: gallery,
       description: formData.description.trim() || null,
     };
 
@@ -167,6 +218,12 @@ export default function ProductManagePage() {
         supplierId: data.supplierId ? String(data.supplierId) : "",
         status: data.status === false ? "false" : "true",
         imageUrl: data.imageUrl || "",
+        imageUrls:
+          data.imageUrls && data.imageUrls.length > 0
+            ? data.imageUrls
+            : data.imageUrl
+            ? [data.imageUrl]
+            : [],
         description: data.description || "",
       });
     } catch (error) {
@@ -386,21 +443,76 @@ export default function ProductManagePage() {
               </div>
 
               <div className="form-field">
-                <label htmlFor="prod-imageUrl">URL hình ảnh</label>
-                <input
-                  id="prod-imageUrl"
-                  name="imageUrl"
-                  type="text"
-                  placeholder="https://... (bỏ trống dùng ảnh mặc định)"
-                  value={formData.imageUrl}
-                  onChange={handleChange}
-                  className={fieldErrors.imageUrl ? "input-invalid" : ""}
-                />
+                <label htmlFor="prod-images">Hình ảnh sản phẩm (chọn từ máy)</label>
+                <div className="image-upload-control">
+                  <label htmlFor="prod-images" className="btn-soft image-upload-btn">
+                    {uploadingImages
+                      ? "Đang tải ảnh..."
+                      : editingId
+                      ? "+ Chọn thêm ảnh (nhiều ảnh)"
+                      : "+ Chọn ảnh từ máy (nhiều ảnh)"}
+                  </label>
+                  <input
+                    id="prod-images"
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploadingImages}
+                    onChange={handleImageFilesChange}
+                    style={{ display: "none" }}
+                  />
+                  <span className="image-upload-hint">
+                    Hỗ trợ JPG, PNG, WEBP, GIF — có thể chọn nhiều ảnh cùng lúc
+                  </span>
+                </div>
                 {fieldErrors.imageUrl && (
                   <span className="field-error">{fieldErrors.imageUrl}</span>
                 )}
               </div>
             </div>
+
+            {formData.imageUrls && formData.imageUrls.length > 0 && (
+              <div className="image-gallery-grid">
+                {formData.imageUrls.map((url, idx) => {
+                  const isMain = (formData.imageUrl || formData.imageUrls[0]) === url;
+                  return (
+                    <div
+                      key={`${url}-${idx}`}
+                      className={`image-thumb-card ${isMain ? "image-thumb-main" : ""}`}
+                    >
+                      <img
+                        src={url}
+                        alt={`Ảnh sản phẩm ${idx + 1}`}
+                        onError={(e) => {
+                          e.currentTarget.src = "/images/default-product.jpg";
+                        }}
+                      />
+                      <div className="image-thumb-actions">
+                        {isMain ? (
+                          <span className="image-main-badge">Ảnh chính</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-thumb-set"
+                            onClick={() => handleSetMainImage(url)}
+                          >
+                            Đặt ảnh chính
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-thumb-remove"
+                          title="Xóa ảnh này"
+                          onClick={() => handleRemoveImage(url)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="form-field">
               <label htmlFor="prod-desc">Mô tả sản phẩm</label>
@@ -415,8 +527,14 @@ export default function ProductManagePage() {
             </div>
 
             <div className="admin-form-actions">
-              <button type="submit" className="btn-primary" disabled={saving}>
-                {saving ? "Đang lưu..." : editingId ? "Lưu thay đổi" : "Thêm sản phẩm"}
+              <button type="submit" className="btn-primary" disabled={saving || uploadingImages}>
+                {uploadingImages
+                  ? "Đang tải ảnh..."
+                  : saving
+                  ? "Đang lưu..."
+                  : editingId
+                  ? "Lưu thay đổi"
+                  : "Thêm sản phẩm"}
               </button>
               {editingId && (
                 <button type="button" className="btn-outline" onClick={resetForm}>
@@ -456,6 +574,20 @@ export default function ProductManagePage() {
               <div style={{ marginTop: 8 }}>
                 <strong>Mô tả:</strong> {detailProduct.description || "Chưa có mô tả."}
               </div>
+              {detailProduct.imageUrls && detailProduct.imageUrls.length > 1 && (
+                <div className="detail-gallery-strip" style={{ marginTop: 10 }}>
+                  {detailProduct.imageUrls.map((url, idx) => (
+                    <img
+                      key={`${url}-${idx}`}
+                      src={url}
+                      alt={`${detailProduct.name} - ${idx + 1}`}
+                      onError={(e) => {
+                        e.currentTarget.src = "/images/default-product.jpg";
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>

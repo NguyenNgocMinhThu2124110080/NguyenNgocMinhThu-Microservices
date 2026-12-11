@@ -2,10 +2,11 @@ package com.example.product_service.dto;
 
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
+import java.util.List;
 
 public record ProductRequest(
         @NotBlank(message = "Tên sản phẩm không được để trống")
-        @Size(max = 200, message = "Tên sản phẩm tối đa 200 ký tự")
+        @Size(max = 150, message = "Tên sản phẩm tối đa 150 ký tự")
         String name,
 
         @NotNull(message = "Giá không được để trống")
@@ -18,8 +19,10 @@ public record ProductRequest(
 
         String description,
 
-        @Size(max = 255, message = "URL hình ảnh tối đa 255 ký tự")
+        @Size(max = 500, message = "Đường dẫn hình ảnh tối đa 500 ký tự")
         String imageUrl,
+
+        List<@Size(max = 500, message = "Đường dẫn ảnh tối đa 500 ký tự") String> imageUrls,
 
         Boolean status,
 

@@ -11,6 +11,15 @@ export const productService = {
     return response.data;
   },
 
+  uploadImages: async (files) => {
+    const formData = new FormData();
+    Array.from(files).forEach((file) => {
+      formData.append("files", file);
+    });
+    const response = await productApi.post("/products/images", formData);
+    return response.data?.urls || [];
+  },
+
   create: async (data) => {
     const response = await productApi.post("/products", data);
     return response.data;
