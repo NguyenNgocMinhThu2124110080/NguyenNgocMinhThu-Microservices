@@ -133,6 +133,26 @@ export default function Header({ cartCount = 0 }) {
               </svg>
               <span>Tra cứu đơn hàng</span>
             </NavLink>
+            <NavLink
+              to="/customer-portal"
+              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20v-1a6 6 0 0 1 12 0v1" />
+              </svg>
+              <span>Thành viên &amp; Điểm</span>
+            </NavLink>
+            <NavLink
+              to="/staff-portal"
+              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <path d="M16 2v4M8 2v4M3 10h18" />
+              </svg>
+              <span>Cổng Nhân viên</span>
+            </NavLink>
           </nav>
 
           <span className="nav-note">Thực phẩm, Đồ uống &amp; Nhu yếu phẩm mỗi ngày</span>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { productService } from "../../services/productService";
+import { inventoryService } from "../../services/inventoryService";
 import { categoryService } from "../../services/categoryService";
 import { orderService } from "../../services/orderService";
 import { parseApiError } from "../../utils/formatters";
@@ -49,12 +50,20 @@ export default function ProductListPage() {
         const params = {};
         if (selectedCategory) params.categoryId = selectedCategory;
         if (searchKeyword.trim()) params.search = searchKeyword.trim();
-        const data = await productService.getAll(params);
+        const [data, invList] = await Promise.all([
+          productService.getAll(params),
+          inventoryService.getAll().catch(() => []),
+        ]);
+        const stockMap = new Map(invList.map((inv) => [inv.productId, inv.quantity]));
+        const merged = data.map((p) => ({
+          ...p,
+          quantity: stockMap.has(p.id) ? stockMap.get(p.id) : p.quantity,
+        }));
         if (selectedCategory && searchKeyword.trim()) {
           const kw = searchKeyword.trim().toLowerCase();
-          setProducts(data.filter((p) => String(p.name || "").toLowerCase().includes(kw)));
+          setProducts(merged.filter((p) => String(p.name || "").toLowerCase().includes(kw)));
         } else {
-          setProducts(data);
+          setProducts(merged);
         }
       } catch {
         setErrorMessage("Không thể tải danh sách sản phẩm từ Product Service.");

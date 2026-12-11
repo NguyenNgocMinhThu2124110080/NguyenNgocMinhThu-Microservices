@@ -36,9 +36,23 @@ export default function OrderSuccessPage() {
         <div><strong>Khách hàng:</strong> {order.customerName}</div>
         <div><strong>Số điện thoại:</strong> {order.customerPhone}</div>
         <div><strong>Địa chỉ nhận hàng:</strong> {order.shippingAddress}</div>
-        <div><strong>Thanh toán:</strong> {order.paymentMethod}</div>
+        <div><strong>Thanh toán:</strong> {order.paymentMethod} ({order.orderChannel || "ONLINE"})</div>
+        {Number(order.discountAmount || 0) > 0 && (
+          <div><strong>Giảm giá ({order.usedPoints || 0} điểm):</strong> -{Number(order.discountAmount).toLocaleString("vi-VN")} đ</div>
+        )}
+        {order.paidAmount !== undefined && order.paidAmount !== null && (
+          <div><strong>Đã thanh toán trước:</strong> {Number(order.paidAmount).toLocaleString("vi-VN")} đ</div>
+        )}
         {order.notes && <div><strong>Ghi chú:</strong> {order.notes}</div>}
       </div>
+
+      {(order.paymentMethod === "QR" || order.paymentMethod === "BANK_TRANSFER") && (
+        <div className="qr-box" style={{ marginBottom: 16 }}>
+          <strong>Thông tin chuyển khoản / Quét mã QR cho đơn #{order.id}</strong>
+          <div>MB Bank • STK: <strong>0901234567</strong> • MITHORA MART • Nội dung: <strong>MITHORA-DH{order.id}</strong></div>
+          <div>Số tiền: <strong>{Number(order.totalAmount || 0).toLocaleString("vi-VN")} đ</strong></div>
+        </div>
+      )}
 
       <table className="order-table">
         <thead>

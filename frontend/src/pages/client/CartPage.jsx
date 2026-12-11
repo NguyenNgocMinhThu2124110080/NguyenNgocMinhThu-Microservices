@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { orderService } from "../../services/orderService";
+import { customerService } from "../../services/customerService";
+import { paymentDebtService } from "../../services/paymentDebtService";
 import { formatCurrency, parseApiError } from "../../utils/formatters";
 
 export default function CartPage() {
@@ -19,20 +21,84 @@ export default function CartPage() {
     paymentMethod: "COD",
     notes: "",
   });
+  const [matchedCustomer, setMatchedCustomer] = useState(null);
+  const [pointsToUse, setPointsToUse] = useState(0);
+  const [pointsDiscount, setPointsDiscount] = useState(0);
+  const [partialPaid, setPartialPaid] = useState("");
+  const [qrUrl, setQrUrl] = useState("");
+  const [loyaltyMsg, setLoyaltyMsg] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [orderError, setOrderError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
-  const totalAmount = cartItems.reduce(
+  const subtotalAmount = cartItems.reduce(
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0),
     0
   );
+  const finalAmount = Math.max(0, subtotalAmount - Number(pointsDiscount || 0));
 
   function handleCustomerChange(e) {
     const { name, value } = e.target;
     setCustomerInfo((prev) => ({ ...prev, [name]: value }));
     if (fieldErrors[name]) {
       setFieldErrors((prev) => ({ ...prev, [name]: "" }));
+    }
+    if (name === "paymentMethod" && (value === "QR" || value === "BANK_TRANSFER")) {
+      refreshQr(finalAmount);
+    }
+  }
+
+  async function refreshQr(amt) {
+    try {
+      const qr = await paymentDebtService.getQrPreview(amt, "MITHORA-ORDER");
+      setQrUrl(qr.qrUrl);
+    } catch {
+      setQrUrl("");
+    }
+  }
+
+  async function handleLookupMember() {
+    setLoyaltyMsg("");
+    setMatchedCustomer(null);
+    setPointsToUse(0);
+    setPointsDiscount(0);
+    const phone = customerInfo.customerPhone.trim();
+    if (!phone) {
+      setLoyaltyMsg("Vui lòng nhập SĐT trước khi kiểm tra điểm thành viên.");
+      return;
+    }
+    try {
+      const cust = await customerService.getByPhone(phone);
+      setMatchedCustomer(cust);
+      setCustomerInfo((prev) => ({
+        ...prev,
+        customerName: prev.customerName.trim() || cust.fullName || "",
+        shippingAddress: prev.shippingAddress.trim() || cust.address || "",
+      }));
+      setLoyaltyMsg(`Thành viên ${cust.fullName} (${cust.tier}) • Đang có ${cust.points} điểm.`);
+    } catch {
+      setLoyaltyMsg("Chưa có tài khoản thành viên cho SĐT này (đặt hàng sẽ tự tạo hồ sơ tích điểm).");
+    }
+  }
+
+  async function handlePreviewPoints(ptsVal) {
+    const pts = Math.max(0, Number(ptsVal) || 0);
+    setPointsToUse(pts);
+    if (!matchedCustomer || pts <= 0) {
+      setPointsDiscount(0);
+      return;
+    }
+    try {
+      const preview = await customerService.previewRedeem({
+        customerId: matchedCustomer.id,
+        pointsToUse: pts,
+      });
+      setPointsDiscount(Number(preview.discountAmount || 0));
+      setOrderError("");
+    } catch (error) {
+      setPointsDiscount(0);
+      setOrderError(parseApiError(error, "Không đủ điểm thưởng để đổi.").message);
     }
   }
 
@@ -52,6 +118,10 @@ export default function CartPage() {
       shippingAddress: customerInfo.shippingAddress.trim(),
       paymentMethod: customerInfo.paymentMethod,
       notes: customerInfo.notes.trim() || null,
+      customerId: matchedCustomer?.id || null,
+      usedPoints: Number(pointsToUse || 0),
+      paidAmount: partialPaid === "" ? null : Number(partialPaid),
+      orderChannel: "ONLINE",
       items: cartItems.map((item) => ({
         productId: item.id,
         quantity: Number(item.quantity),
@@ -75,22 +145,14 @@ export default function CartPage() {
   return (
     <div>
       <div className="page-header">
-        <h1 className="section-title" style={{ marginBottom: 0 }}>
-          Giỏ hàng
-        </h1>
-        <Link to="/products" className="link-pill">
-          ← Tiếp tục mua sắm
-        </Link>
+        <h1 className="section-title" style={{ marginBottom: 0 }}>Giỏ hàng</h1>
+        <Link to="/products" className="link-pill">← Tiếp tục mua sắm</Link>
       </div>
 
       {cartItems.length === 0 ? (
         <div className="card-box" style={{ textAlign: "center" }}>
-          <h2 className="section-title" style={{ justifyContent: "center" }}>
-            Giỏ hàng đang trống
-          </h2>
-          <Link to="/products" className="btn-primary">
-            Mua sắm ngay
-          </Link>
+          <h2 className="section-title" style={{ justifyContent: "center" }}>Giỏ hàng đang trống</h2>
+          <Link to="/products" className="btn-primary">Mua sắm ngay</Link>
         </div>
       ) : (
         <div className="cart-page-grid">
@@ -99,11 +161,7 @@ export default function CartPage() {
               <h2 className="admin-card-title" style={{ marginBottom: 0 }}>
                 Sản phẩm đã chọn ({cartItems.length} loại)
               </h2>
-              <button
-                type="button"
-                className="btn-remove"
-                onClick={() => clearCart && clearCart()}
-              >
+              <button type="button" className="btn-remove" onClick={() => clearCart && clearCart()}>
                 Xóa tất cả
               </button>
             </div>
@@ -132,13 +190,9 @@ export default function CartPage() {
                             }}
                           />
                           <div>
-                            <Link to={`/products/${item.id}`} className="link-strong">
-                              {item.name}
-                            </Link>
+                            <Link to={`/products/${item.id}`} className="link-strong">{item.name}</Link>
                             {item.categoryName && (
-                              <div className="text-muted-cell" style={{ fontSize: "0.78rem" }}>
-                                {item.categoryName}
-                              </div>
+                              <div className="text-muted-cell" style={{ fontSize: "0.78rem" }}>{item.categoryName}</div>
                             )}
                           </div>
                         </div>
@@ -146,25 +200,9 @@ export default function CartPage() {
                       <td>{formatCurrency(item.price)}</td>
                       <td>
                         <div className="stepper">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateCartQuantity &&
-                              updateCartQuantity(item.id, Number(item.quantity) - 1)
-                            }
-                          >
-                            -
-                          </button>
+                          <button type="button" onClick={() => updateCartQuantity && updateCartQuantity(item.id, Number(item.quantity) - 1)}>-</button>
                           <span>{item.quantity}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateCartQuantity &&
-                              updateCartQuantity(item.id, Number(item.quantity) + 1)
-                            }
-                          >
-                            +
-                          </button>
+                          <button type="button" onClick={() => updateCartQuantity && updateCartQuantity(item.id, Number(item.quantity) + 1)}>+</button>
                         </div>
                       </td>
                       <td>
@@ -173,13 +211,7 @@ export default function CartPage() {
                         </strong>
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="btn-remove"
-                          onClick={() => removeFromCart && removeFromCart(item.id)}
-                        >
-                          Xóa
-                        </button>
+                        <button type="button" className="btn-remove" onClick={() => removeFromCart && removeFromCart(item.id)}>Xóa</button>
                       </td>
                     </tr>
                   ))}
@@ -189,11 +221,29 @@ export default function CartPage() {
           </section>
 
           <section className="admin-card">
-            <h2 className="admin-card-title">Thông tin giao hàng</h2>
-
+            <h2 className="admin-card-title">Thông tin giao hàng &amp; Thanh toán</h2>
             {orderError && <div className="alert-error">{orderError}</div>}
 
             <form onSubmit={handleCheckout} noValidate className="admin-form">
+              <div className="form-field">
+                <label htmlFor="cart-customerPhone">Số điện thoại * (nhập SĐT để kiểm tra điểm thưởng)</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    id="cart-customerPhone"
+                    name="customerPhone"
+                    type="text"
+                    placeholder="0901234567"
+                    value={customerInfo.customerPhone}
+                    onChange={handleCustomerChange}
+                    className={fieldErrors.customerPhone ? "input-invalid" : ""}
+                    style={{ flex: 1 }}
+                  />
+                  <button type="button" className="btn-outline" onClick={handleLookupMember}>Kiểm tra điểm</button>
+                </div>
+                {fieldErrors.customerPhone && <span className="field-error">{fieldErrors.customerPhone}</span>}
+                {loyaltyMsg && <span style={{ fontSize: "0.82rem", color: "var(--sage-accent)", fontWeight: 700 }}>{loyaltyMsg}</span>}
+              </div>
+
               <div className="form-field">
                 <label htmlFor="cart-customerName">Họ tên khách hàng *</label>
                 <input
@@ -205,25 +255,7 @@ export default function CartPage() {
                   onChange={handleCustomerChange}
                   className={fieldErrors.customerName ? "input-invalid" : ""}
                 />
-                {fieldErrors.customerName && (
-                  <span className="field-error">{fieldErrors.customerName}</span>
-                )}
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="cart-customerPhone">Số điện thoại *</label>
-                <input
-                  id="cart-customerPhone"
-                  name="customerPhone"
-                  type="text"
-                  placeholder="0901234567"
-                  value={customerInfo.customerPhone}
-                  onChange={handleCustomerChange}
-                  className={fieldErrors.customerPhone ? "input-invalid" : ""}
-                />
-                {fieldErrors.customerPhone && (
-                  <span className="field-error">{fieldErrors.customerPhone}</span>
-                )}
+                {fieldErrors.customerName && <span className="field-error">{fieldErrors.customerName}</span>}
               </div>
 
               <div className="form-field">
@@ -237,39 +269,67 @@ export default function CartPage() {
                   onChange={handleCustomerChange}
                   className={fieldErrors.shippingAddress ? "input-invalid" : ""}
                 />
-                {fieldErrors.shippingAddress && (
-                  <span className="field-error">{fieldErrors.shippingAddress}</span>
-                )}
+                {fieldErrors.shippingAddress && <span className="field-error">{fieldErrors.shippingAddress}</span>}
               </div>
 
-              <div className="form-field">
-                <label htmlFor="cart-paymentMethod">Phương thức thanh toán</label>
-                <select
-                  id="cart-paymentMethod"
-                  name="paymentMethod"
-                  value={customerInfo.paymentMethod}
-                  onChange={handleCustomerChange}
-                >
-                  <option value="COD">Thanh toán khi nhận hàng (COD)</option>
-                  <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
-                </select>
+              {matchedCustomer && matchedCustomer.points > 0 && (
+                <div className="form-field">
+                  <label>Đổi điểm thưởng (tối đa {matchedCustomer.points} điểm)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={matchedCustomer.points}
+                    value={pointsToUse}
+                    onChange={(e) => handlePreviewPoints(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div className="form-row-2">
+                <div className="form-field">
+                  <label htmlFor="cart-paymentMethod">Phương thức thanh toán</label>
+                  <select id="cart-paymentMethod" name="paymentMethod" value={customerInfo.paymentMethod} onChange={handleCustomerChange}>
+                    <option value="COD">Tiền mặt (COD / Quầy)</option>
+                    <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
+                    <option value="QR">Quét mã QR</option>
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Trả trước (bỏ trống = trả đủ)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={finalAmount}
+                    placeholder={`${finalAmount}`}
+                    value={partialPaid}
+                    onChange={(e) => setPartialPaid(e.target.value)}
+                  />
+                </div>
               </div>
+
+              {(customerInfo.paymentMethod === "QR" || customerInfo.paymentMethod === "BANK_TRANSFER") && (
+                <div className="qr-box">
+                  <strong>Thanh toán Chuyển khoản / QR MITHORA MART</strong>
+                  <div>MB Bank • STK: <strong>0901234567</strong> • Số tiền: <strong>{formatCurrency(finalAmount)}</strong></div>
+                  {qrUrl && <img src={qrUrl} alt="QR chuyển khoản" style={{ maxWidth: 160, borderRadius: 8 }} />}
+                </div>
+              )}
 
               <div className="form-field">
                 <label htmlFor="cart-notes">Ghi chú đơn hàng</label>
-                <textarea
-                  id="cart-notes"
-                  name="notes"
-                  rows={2}
-                  placeholder="Giao giờ hành chính..."
-                  value={customerInfo.notes}
-                  onChange={handleCustomerChange}
-                />
+                <textarea id="cart-notes" name="notes" rows={2} placeholder="Giao giờ hành chính..." value={customerInfo.notes} onChange={handleCustomerChange} />
               </div>
+
+              {pointsDiscount > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.92rem", color: "var(--sage-accent)", fontWeight: 700 }}>
+                  <span>Giảm từ {pointsToUse} điểm thưởng:</span>
+                  <span>-{formatCurrency(pointsDiscount)}</span>
+                </div>
+              )}
 
               <div className="cart-total-row">
                 <span>Tổng thanh toán:</span>
-                <span className="total-price">{formatCurrency(totalAmount)}</span>
+                <span className="total-price">{formatCurrency(finalAmount)}</span>
               </div>
 
               <button type="submit" className="btn-success" disabled={loading}>

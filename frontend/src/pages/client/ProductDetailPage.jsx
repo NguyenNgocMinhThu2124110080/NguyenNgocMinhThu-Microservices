@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { productService } from "../../services/productService";
+import { inventoryService } from "../../services/inventoryService";
 import { formatCurrency, parseApiError } from "../../utils/formatters";
 import ProductCard from "../../components/ProductCard";
 
@@ -23,8 +24,15 @@ export default function ProductDetailPage() {
         setErrorMessage("");
         setAddedNotice("");
         setQuantity(1);
-        const data = await productService.getById(id);
-        setProduct(data);
+        const [data, liveStock] = await Promise.all([
+          productService.getById(id),
+          inventoryService.getByProductId(id).catch(() => null),
+        ]);
+        const merged = {
+          ...data,
+          quantity: liveStock ? liveStock.quantity : data.quantity,
+        };
+        setProduct(merged);
 
         if (data.categoryId) {
           const sameCat = await productService.getAll({ categoryId: data.categoryId });
