@@ -5,6 +5,7 @@ import com.example.inventory_service.dto.InventoryRequest;
 import com.example.inventory_service.dto.InventoryResponse;
 import com.example.inventory_service.dto.OrderStockMessage;
 import com.example.inventory_service.dto.ProductSummary;
+import com.example.inventory_service.dto.StockAdjustRequest;
 import com.example.inventory_service.dto.StockImportRequest;
 import com.example.inventory_service.dto.StockTransactionResponse;
 import com.example.inventory_service.entity.Inventory;
@@ -94,14 +95,44 @@ public class InventoryService {
 
     @Transactional
     public InventoryResponse importStock(StockImportRequest request) {
-        Inventory inventory = findOrSyncByProductId(request.productId());
-        inventory.setQuantity(inventory.getQuantity() + request.quantity());
-        inventory.setUpdatedAt(LocalDateTime.now());
-        Inventory saved = inventoryRepository.save(inventory);
         String note = request.note() != null && !request.note().isBlank()
                 ? request.note().trim()
                 : "Nhập thêm hàng vào kho";
-        recordTransaction(saved, null, "IMPORT", request.quantity(), note);
+        Inventory saved = addStockInternal(request.productId(), request.quantity(), note);
+        return toResponse(saved);
+    }
+
+    /**
+     * Hàm dùng chung để cộng tồn kho và lưu lịch sử IMPORT (dùng cho cả nhập lẻ và Phiếu nhập).
+     */
+    @Transactional
+    public Inventory addStockInternal(Long productId, int quantity, String note) {
+        Inventory inventory = findOrSyncByProductId(productId);
+        int current = inventory.getQuantity() != null ? inventory.getQuantity() : 0;
+        inventory.setQuantity(current + quantity);
+        inventory.setUpdatedAt(LocalDateTime.now());
+        Inventory saved = inventoryRepository.save(inventory);
+        recordTransaction(saved, null, "IMPORT", quantity, note);
+        return saved;
+    }
+
+    /**
+     * Kiểm kê / điều chỉnh số lượng tồn kho thực tế và ghi lịch sử ADJUST.
+     */
+    @Transactional
+    public InventoryResponse adjustStock(StockAdjustRequest request) {
+        Inventory inventory = findOrSyncByProductId(request.productId());
+        int current = inventory.getQuantity() != null ? inventory.getQuantity() : 0;
+        int delta = request.newQuantity() - current;
+        inventory.setQuantity(request.newQuantity());
+        inventory.setUpdatedAt(LocalDateTime.now());
+        Inventory saved = inventoryRepository.save(inventory);
+        if (delta != 0) {
+            String note = request.note() != null && !request.note().isBlank()
+                    ? request.note().trim()
+                    : "Kiểm kê / điều chỉnh tồn kho";
+            recordTransaction(saved, null, "ADJUST", delta, note);
+        }
         return toResponse(saved);
     }
 

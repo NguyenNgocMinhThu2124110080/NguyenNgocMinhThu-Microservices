@@ -5,10 +5,12 @@ import com.example.product_service.dto.ProductResponse;
 import com.example.product_service.entity.Brand;
 import com.example.product_service.entity.Category;
 import com.example.product_service.entity.Product;
+import com.example.product_service.entity.Supplier;
 import com.example.product_service.exception.ResourceNotFoundException;
 import com.example.product_service.repository.BrandRepository;
 import com.example.product_service.repository.CategoryRepository;
 import com.example.product_service.repository.ProductRepository;
+import com.example.product_service.repository.SupplierRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -19,13 +21,16 @@ public class ProductService {
     private final ProductRepository repository;
     private final CategoryRepository categoryRepository;
     private final BrandRepository brandRepository;
+    private final SupplierRepository supplierRepository;
 
     public ProductService(ProductRepository repository,
                           CategoryRepository categoryRepository,
-                          BrandRepository brandRepository) {
+                          BrandRepository brandRepository,
+                          SupplierRepository supplierRepository) {
         this.repository = repository;
         this.categoryRepository = categoryRepository;
         this.brandRepository = brandRepository;
+        this.supplierRepository = supplierRepository;
     }
 
     private ProductResponse toResponse(Product product) {
@@ -40,7 +45,11 @@ public class ProductService {
                 product.getCategory() != null ? product.getCategory().getId() : null,
                 product.getCategory() != null ? product.getCategory().getName() : null,
                 product.getBrand() != null ? product.getBrand().getId() : null,
-                product.getBrand() != null ? product.getBrand().getName() : null
+                product.getBrand() != null ? product.getBrand().getName() : null,
+                product.getSku(),
+                product.getImportPrice(),
+                product.getSupplier() != null ? product.getSupplier().getId() : null,
+                product.getSupplier() != null ? product.getSupplier().getName() : null
         );
     }
 
@@ -105,6 +114,9 @@ public class ProductService {
         product.setStatus(request.status() != null ? request.status() : true);
         product.setCategory(category);
         product.setBrand(brand);
+        product.setSku(request.sku() != null && !request.sku().isBlank() ? request.sku().trim() : null);
+        product.setImportPrice(request.importPrice());
+        product.setSupplier(resolveSupplier(request.supplierId()));
 
         return toResponse(repository.save(product));
     }
@@ -139,8 +151,19 @@ public class ProductService {
         }
         existing.setCategory(category);
         existing.setBrand(brand);
+        existing.setSku(request.sku() != null && !request.sku().isBlank() ? request.sku().trim() : null);
+        existing.setImportPrice(request.importPrice());
+        existing.setSupplier(resolveSupplier(request.supplierId()));
 
         return toResponse(repository.save(existing));
+    }
+
+    private Supplier resolveSupplier(Long supplierId) {
+        if (supplierId == null) {
+            return null;
+        }
+        return supplierRepository.findById(supplierId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nhà cung cấp: " + supplierId));
     }
 
     public void delete(Long id) {

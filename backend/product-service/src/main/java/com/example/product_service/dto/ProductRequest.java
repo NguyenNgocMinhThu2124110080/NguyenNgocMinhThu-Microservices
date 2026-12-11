@@ -27,5 +27,13 @@ public record ProductRequest(
         Long categoryId,
 
         @NotNull(message = "ID thương hiệu không được để trống")
-        Long brandId
+        Long brandId,
+
+        @Size(max = 60, message = "Mã SKU tối đa 60 ký tự")
+        String sku,
+
+        @PositiveOrZero(message = "Giá nhập không được âm")
+        BigDecimal importPrice,
+
+        Long supplierId
 ) {}

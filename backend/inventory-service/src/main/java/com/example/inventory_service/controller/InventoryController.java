@@ -2,6 +2,7 @@ package com.example.inventory_service.controller;
 
 import com.example.inventory_service.dto.InventoryRequest;
 import com.example.inventory_service.dto.InventoryResponse;
+import com.example.inventory_service.dto.StockAdjustRequest;
 import com.example.inventory_service.dto.StockImportRequest;
 import com.example.inventory_service.dto.StockTransactionResponse;
 import com.example.inventory_service.service.InventoryService;
@@ -69,6 +70,12 @@ public class InventoryController {
     @PostMapping("/import")
     public InventoryResponse importStock(@Valid @RequestBody StockImportRequest request) {
         return service.importStock(request);
+    }
+
+    // Kiểm kê / điều chỉnh số lượng tồn thực tế và ghi lịch sử ADJUST
+    @PostMapping("/adjust")
+    public InventoryResponse adjustStock(@Valid @RequestBody StockAdjustRequest request) {
+        return service.adjustStock(request);
     }
 
     // Đồng bộ thủ công toàn bộ sản phẩm từ Product Service (8081) vào bảng tồn kho

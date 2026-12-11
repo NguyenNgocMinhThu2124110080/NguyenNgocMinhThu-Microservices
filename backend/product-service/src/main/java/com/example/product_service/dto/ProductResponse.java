@@ -13,5 +13,9 @@ public record ProductResponse(
         Long categoryId,
         String categoryName,
         Long brandId,
-        String brandName
+        String brandName,
+        String sku,
+        BigDecimal importPrice,
+        Long supplierId,
+        String supplierName
 ) {}
