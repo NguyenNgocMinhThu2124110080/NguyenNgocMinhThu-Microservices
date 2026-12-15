@@ -3,10 +3,14 @@ import { Link } from "react-router-dom";
 import { customerService } from "../../services/customerService";
 import { orderService } from "../../services/orderService";
 import { paymentDebtService } from "../../services/paymentDebtService";
+import { getCurrentUser } from "../../services/authService";
 import { formatCurrency, formatDateTime, getOrderStatusInfo, parseApiError } from "../../utils/formatters";
 
 export default function CustomerPortalPage() {
-  const [phoneInput, setPhoneInput] = useState("0901234567");
+  const currentUser = getCurrentUser();
+  const [phoneInput, setPhoneInput] = useState(() =>
+    currentUser?.role === "Customer" && currentUser?.phone ? currentUser.phone : "0901234567"
+  );
   const [nameInput, setNameInput] = useState("");
   const [customer, setCustomer] = useState(null);
   const [pointTx, setPointTx] = useState([]);

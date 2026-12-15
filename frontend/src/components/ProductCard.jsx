@@ -1,23 +1,24 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { getProductImageUrl } from "../utils/productImages";
 
 export default function ProductCard({ product, onAddToCart }) {
-  const [quantity, setQuantity] = useState(1);
+  const [justAdded, setJustAdded] = useState(false);
 
   const isAvailable = product.status !== false && (product.quantity ?? 0) > 0;
 
   function handleAdd() {
-    const qty = Number(quantity);
-    if (qty < 1) return;
-    onAddToCart(product, qty);
-    setQuantity(1);
+    if (!isAvailable || !onAddToCart) return;
+    onAddToCart(product, 1);
+    setJustAdded(true);
+    window.setTimeout(() => setJustAdded(false), 1100);
   }
 
   return (
     <div className="product-card">
       <Link to={`/products/${product.id}`} className="product-thumb">
         <img
-          src={product.imageUrl || "/images/default-product.jpg"}
+          src={getProductImageUrl(product)}
           alt={product.name}
           onError={(e) => {
             e.currentTarget.src = "/images/default-product.jpg";
@@ -25,46 +26,33 @@ export default function ProductCard({ product, onAddToCart }) {
         />
       </Link>
 
-      <div className="product-meta">
-        {product.categoryName && <span className="tag">{product.categoryName}</span>}
-        {product.brandName && <span className="tag tag-ivory">{product.brandName}</span>}
-      </div>
+      <div className="product-card-body">
+        {product.categoryName && (
+          <span className="product-cat-label">{product.categoryName}</span>
+        )}
 
-      <Link to={`/products/${product.id}`} className="product-name product-name-link">
-        {product.name}
-      </Link>
-      <div className="product-price">{`${Number(product.price || 0).toLocaleString("vi-VN")} đ`}</div>
-      <div className="product-stock">
-        {isAvailable ? `Còn ${product.quantity} sản phẩm` : "Tạm hết hàng"}
-      </div>
+        <Link to={`/products/${product.id}`} className="product-name product-name-link">
+          {product.name}
+        </Link>
 
-      <div className="qty-row">
-        <label htmlFor={`qty-${product.id}`}>Số lượng:</label>
-        <input
-          id={`qty-${product.id}`}
-          type="number"
-          min="1"
-          max={product.quantity || 999}
-          value={quantity}
-          onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-          className="qty-input"
+        <div className="product-price-row">
+          <div className="product-price">
+            {`${Number(product.price || 0).toLocaleString("vi-VN")} đ`}
+          </div>
+          <span className={`product-stock ${isAvailable ? "" : "out"}`}>
+            {isAvailable ? `Còn ${product.quantity}` : "Hết hàng"}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className={`btn-soft ${justAdded ? "added" : ""}`}
+          onClick={handleAdd}
           disabled={!isAvailable}
-        />
+        >
+          {justAdded ? "✓ Đã thêm vào giỏ" : "+ Thêm vào giỏ"}
+        </button>
       </div>
-
-      <button
-        type="button"
-        className="btn-soft"
-        onClick={handleAdd}
-        disabled={!isAvailable}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="9" cy="20" r="1.5" />
-          <circle cx="17" cy="20" r="1.5" />
-          <path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.8a1.5 1.5 0 0 0 1.5-1.1L21 8H7" />
-        </svg>
-        <span>Thêm vào giỏ</span>
-      </button>
     </div>
   );
 }

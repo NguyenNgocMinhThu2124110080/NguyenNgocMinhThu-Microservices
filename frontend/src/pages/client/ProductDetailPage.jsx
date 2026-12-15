@@ -3,6 +3,7 @@ import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom
 import { productService } from "../../services/productService";
 import { inventoryService } from "../../services/inventoryService";
 import { formatCurrency, parseApiError } from "../../utils/formatters";
+import { getProductImageUrl } from "../../utils/productImages";
 import ProductCard from "../../components/ProductCard";
 
 export default function ProductDetailPage() {
@@ -34,7 +35,7 @@ export default function ProductDetailPage() {
           quantity: liveStock ? liveStock.quantity : data.quantity,
         };
         setProduct(merged);
-        const firstImg = data.imageUrl || (data.imageUrls && data.imageUrls[0]) || "";
+        const firstImg = getProductImageUrl(merged);
         setSelectedImage(firstImg);
 
         if (data.categoryId) {
@@ -115,7 +116,7 @@ export default function ProductDetailPage() {
         <div>
           <div className="product-detail-media">
             <img
-              src={selectedImage || product.imageUrl || "/images/default-product.jpg"}
+              src={selectedImage || getProductImageUrl(product)}
               alt={product.name}
               onError={(e) => {
                 e.currentTarget.src = "/images/default-product.jpg";

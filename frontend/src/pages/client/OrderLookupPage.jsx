@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { orderService } from "../../services/orderService";
+import { getCurrentUser } from "../../services/authService";
 import {
   formatCurrency,
   formatDateTime,
@@ -9,13 +10,18 @@ import {
 } from "../../utils/formatters";
 
 export default function OrderLookupPage() {
+  const currentUser = getCurrentUser();
   const [searchMode, setSearchMode] = useState("phone");
-  const [queryValue, setQueryValue] = useState("");
+  const [queryValue, setQueryValue] = useState(() =>
+    currentUser?.role === "Customer" && currentUser?.phone ? currentUser.phone : ""
+  );
   const [orders, setOrders] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
 
   async function handleSearch(e) {
     e.preventDefault();
@@ -27,6 +33,7 @@ export default function OrderLookupPage() {
 
     setLoading(true);
     setErrorMessage("");
+    setSuccessMessage("");
     setHasSearched(true);
     setSelectedOrder(null);
 
@@ -48,6 +55,26 @@ export default function OrderLookupPage() {
       setErrorMessage(parseApiError(error, "Không tìm thấy đơn hàng phù hợp.").message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleCancelSelectedOrder() {
+    if (!selectedOrder) return;
+    if (!window.confirm(`Bạn có chắc muốn hủy đơn hàng #${selectedOrder.id}?`)) {
+      return;
+    }
+    setErrorMessage("");
+    setSuccessMessage("");
+    try {
+      setCancelling(true);
+      const updated = await orderService.cancel(selectedOrder.id, "Khách hàng yêu cầu hủy đơn");
+      setSelectedOrder(updated);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setSuccessMessage(`Đã hủy đơn hàng #${updated.id} và hoàn lại tồn kho.`);
+    } catch (error) {
+      setErrorMessage(parseApiError(error, "Không thể hủy đơn hàng này.").message);
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -92,6 +119,11 @@ export default function OrderLookupPage() {
         {errorMessage && (
           <div className="alert-error" style={{ marginTop: 14, marginBottom: 0 }}>
             {errorMessage}
+          </div>
+        )}
+        {successMessage && (
+          <div className="alert-success" style={{ marginTop: 14, marginBottom: 0 }}>
+            {successMessage}
           </div>
         )}
       </section>
@@ -178,6 +210,20 @@ export default function OrderLookupPage() {
                 <span>Tổng thanh toán:</span>
                 <span className="total-price">{formatCurrency(selectedOrder.totalAmount)}</span>
               </div>
+
+              {(selectedOrder.status === "PENDING" || selectedOrder.status === "CONFIRMED") && (
+                <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="btn-sm btn-sm-delete"
+                    style={{ padding: "8px 14px", fontSize: "0.86rem" }}
+                    disabled={cancelling}
+                    onClick={handleCancelSelectedOrder}
+                  >
+                    {cancelling ? "Đang hủy..." : "Hủy đơn hàng"}
+                  </button>
+                </div>
+              )}
             </section>
           )}
         </div>

@@ -1,38 +1,51 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Link, useNavigate } from "react-router-dom";
-
-function BrandBagIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M5 8.5h14l-1.1 11a2 2 0 0 1-2 1.8H8.1a2 2 0 0 1-2-1.8L5 8.5Z"
-        fill="#DCEBFA"
-        stroke="#4C73A6"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M8.5 8.5V6.8a3.5 3.5 0 0 1 7 0v1.7"
-        stroke="#4C73A6"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-      <path
-        d="M12 16.3s-2.6-1.6-2.6-3.3a1.5 1.5 0 0 1 2.6-1 1.5 1.5 0 0 1 2.6 1c0 1.7-2.6 3.3-2.6 3.3Z"
-        fill="#FFFFFF"
-        stroke="#4C73A6"
-        strokeWidth="1.2"
-      />
-    </svg>
-  );
-}
+import { categoryService } from "../services/categoryService";
+import { brandService } from "../services/brandService";
+import {
+  AUTH_CHANGE_EVENT,
+  getCurrentUser,
+  logoutMock,
+} from "../services/authService";
 
 export default function Header({ cartCount = 0 }) {
-  const [keyword, setKeyword] = useState("");
   const navigate = useNavigate();
+  const navRef = useRef(null);
+
+  const [keyword, setKeyword] = useState("");
+  const [currentUser, setCurrentUser] = useState(getCurrentUser);
+  const [categories, setCategories] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [openMenu, setOpenMenu] = useState(null); // "cat" | "brand" | "account" | null
+
+  useEffect(() => {
+    const syncAuth = () => setCurrentUser(getCurrentUser());
+    window.addEventListener(AUTH_CHANGE_EVENT, syncAuth);
+
+    Promise.all([
+      categoryService.getAll().catch(() => []),
+      brandService.getAll().catch(() => []),
+    ]).then(([cats, brs]) => {
+      setCategories(cats || []);
+      setBrands(brs || []);
+    });
+
+    const handleDocClick = (e) => {
+      if (navRef.current && !navRef.current.contains(e.target)) {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener("mousedown", handleDocClick);
+
+    return () => {
+      window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
+      document.removeEventListener("mousedown", handleDocClick);
+    };
+  }, []);
 
   function handleSearchSubmit(e) {
     e.preventDefault();
+    setOpenMenu(null);
     const trimmed = keyword.trim();
     if (trimmed) {
       navigate(`/products?search=${encodeURIComponent(trimmed)}`);
@@ -41,36 +54,37 @@ export default function Header({ cartCount = 0 }) {
     }
   }
 
-  return (
-    <header className="site-header">
-      <div className="container">
-        <div className="header-top">
-          <div className="header-brand-group">
-            <Link to="/" className="brand-link">
-              <span className="brand-icon">
-                <BrandBagIcon />
-              </span>
-              <span className="brand-name-stack">
-                <span className="brand-title">MITHORA</span>
-                <span className="brand-mart">— MART —</span>
-              </span>
-            </Link>
-            <div className="brand-tagline">
-              Mua sắm tiện lợi
-              <br />
-              Trọn vẹn mỗi ngày
-            </div>
-          </div>
+  function handleLogout() {
+    setOpenMenu(null);
+    logoutMock();
+    navigate("/login");
+  }
 
-          <form className="header-search" onSubmit={handleSearchSubmit}>
+  const isStaffOrAdmin = currentUser?.role === "Staff" || currentUser?.role === "Admin";
+  const accountShortName = currentUser ? currentUser.fullName.split(" (")[0] : "Tài khoản";
+
+  return (
+    <header className="site-header" ref={navRef}>
+      {/* TẦNG 1: THANH XANH CHỦ ĐẠO (LOGO - TÌM KIẾM - TIỆN ÍCH) */}
+      <div className="mt-header-main">
+        <div className="container mt-header-main-inner">
+          <Link to="/" className="mt-logo-link" onClick={() => setOpenMenu(null)}>
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 8.5h14l-1.1 11a2 2 0 0 1-2 1.8H8.1a2 2 0 0 1-2-1.8L5 8.5Z" fill="rgba(255,255,255,0.2)" />
+              <path d="M8.5 8.5V6.8a3.5 3.5 0 0 1 7 0v1.7" />
+            </svg>
+            <span className="mt-logo-text">MITHORA MART</span>
+          </Link>
+
+          <form className="mt-search-form" onSubmit={handleSearchSubmit}>
             <input
               type="text"
-              placeholder="Tìm kiếm sản phẩm..."
+              placeholder="Tìm sản phẩm..."
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
-            <button type="submit">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+            <button type="submit" className="mt-search-btn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
                 <path d="m20 20-3.5-3.5" />
               </svg>
@@ -78,84 +92,194 @@ export default function Header({ cartCount = 0 }) {
             </button>
           </form>
 
-          <div className="header-actions">
-            <Link to="/admin" className="header-action-link">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+          <div className="mt-header-icons">
+            <Link to="/orders" className="mt-icon-action" onClick={() => setOpenMenu(null)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
               </svg>
-              <span>Quản trị</span>
+              <span>Tra cứu</span>
             </Link>
 
-            <Link to="/cart" className="cart-badge-link">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="9" cy="20" r="1.5" />
-                <circle cx="17" cy="20" r="1.5" />
-                <path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.8a1.5 1.5 0 0 0 1.5-1.1L21 8H7" />
-              </svg>
+            <Link to="/cart" className="mt-icon-action" onClick={() => setOpenMenu(null)}>
+              <span className="mt-icon-wrap">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="9" cy="20" r="1.5" />
+                  <circle cx="17" cy="20" r="1.5" />
+                  <path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.8a1.5 1.5 0 0 0 1.5-1.1L21 8H7" />
+                </svg>
+                <span className="mt-cart-dot">{cartCount}</span>
+              </span>
               <span>Giỏ hàng</span>
-              <span className="cart-badge-count">{cartCount}</span>
             </Link>
+
+            <div className="mt-account-wrap">
+              <button
+                type="button"
+                className="mt-icon-action mt-icon-btn"
+                onClick={() => setOpenMenu((m) => (m === "account" ? null : "account"))}
+                title={accountShortName}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="8.5" r="4" />
+                  <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+                </svg>
+                <span className="mt-account-label">
+                  {currentUser ? accountShortName.split(" ").slice(-1)[0] : "Tài khoản"}
+                </span>
+              </button>
+
+              {openMenu === "account" && (
+                <div className="mt-dropdown mt-dropdown-right">
+                  {currentUser ? (
+                    <div className="mt-dropdown-user">
+                      <strong>{accountShortName}</strong>
+                      <span>{currentUser.role}</span>
+                    </div>
+                  ) : (
+                    <div className="mt-dropdown-user">
+                      <strong>Khách vãng lai</strong>
+                      <span>Chưa đăng nhập</span>
+                    </div>
+                  )}
+                  <Link to="/customer-portal" onClick={() => setOpenMenu(null)}>
+                    Thành viên &amp; Tích điểm
+                  </Link>
+                  {isStaffOrAdmin && (
+                    <Link to="/pos" onClick={() => setOpenMenu(null)}>
+                      Mở App POS bán tại quầy
+                    </Link>
+                  )}
+                  {isStaffOrAdmin && (
+                    <Link to="/staff-portal" onClick={() => setOpenMenu(null)}>
+                      Cổng Nhân viên
+                    </Link>
+                  )}
+                  {currentUser?.role === "Admin" && (
+                    <Link to="/admin" onClick={() => setOpenMenu(null)}>
+                      Trang Quản trị Admin
+                    </Link>
+                  )}
+                  <Link to="/login" onClick={() => setOpenMenu(null)}>
+                    {currentUser ? "Đổi tài khoản" : "Đăng nhập"}
+                  </Link>
+                  {currentUser && (
+                    <button type="button" onClick={handleLogout}>
+                      Đăng xuất
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
+      </div>
 
-        <div className="header-nav-bar">
-          <nav className="nav-links">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
+      {/* TẦNG 2: THANH XANH NHẠT (DANH MỤC ⌄ - THƯƠNG HIỆU ⌄ - SẢN PHẨM - THÀNH VIÊN) */}
+      <div className="mt-subnav">
+        <div className="container mt-subnav-inner">
+          <div className="mt-subnav-dropdown-wrap">
+            <button
+              type="button"
+              className={`mt-subnav-item ${openMenu === "cat" ? "active" : ""}`}
+              onClick={() => setOpenMenu((m) => (m === "cat" ? null : "cat"))}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" />
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                <polyline points="2 12 12 17 22 12" />
+                <polyline points="2 17 12 22 22 17" />
               </svg>
-              <span>Trang chủ</span>
-            </NavLink>
-            <NavLink
-              to="/products"
-              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                <rect x="14" y="14" width="7" height="7" rx="1.5" />
-              </svg>
-              <span>Sản phẩm &amp; Đặt hàng</span>
-            </NavLink>
-            <NavLink
-              to="/orders"
-              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="4" y="3" width="16" height="18" rx="2" />
-                <path d="M8 8h8M8 12h8M8 16h5" />
-              </svg>
-              <span>Tra cứu đơn hàng</span>
-            </NavLink>
-            <NavLink
-              to="/customer-portal"
-              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4 20v-1a6 6 0 0 1 12 0v1" />
-              </svg>
-              <span>Thành viên &amp; Điểm</span>
-            </NavLink>
-            <NavLink
-              to="/staff-portal"
-              className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="18" rx="2" />
-                <path d="M16 2v4M8 2v4M3 10h18" />
-              </svg>
-              <span>Cổng Nhân viên</span>
-            </NavLink>
-          </nav>
+              <span>Danh mục</span>
+              <span className="mt-caret">▾</span>
+            </button>
 
-          <span className="nav-note">Thực phẩm, Đồ uống &amp; Nhu yếu phẩm mỗi ngày</span>
+            {openMenu === "cat" && (
+              <div className="mt-dropdown">
+                <Link to="/products" onClick={() => setOpenMenu(null)}>
+                  Tất cả sản phẩm
+                </Link>
+                {categories.map((cat) => (
+                  <Link
+                    key={cat.id}
+                    to={`/products?categoryId=${cat.id}`}
+                    onClick={() => setOpenMenu(null)}
+                  >
+                    {cat.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-subnav-dropdown-wrap">
+            <button
+              type="button"
+              className={`mt-subnav-item ${openMenu === "brand" ? "active" : ""}`}
+              onClick={() => setOpenMenu((m) => (m === "brand" ? null : "brand"))}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12" />
+              </svg>
+              <span>Thương hiệu</span>
+              <span className="mt-caret">▾</span>
+            </button>
+
+            {openMenu === "brand" && (
+              <div className="mt-dropdown">
+                <Link to="/products" onClick={() => setOpenMenu(null)}>
+                  Tất cả thương hiệu
+                </Link>
+                {brands.map((br) => (
+                  <Link
+                    key={br.id}
+                    to={`/products?brandId=${br.id}`}
+                    onClick={() => setOpenMenu(null)}
+                  >
+                    {br.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <NavLink
+            to="/products"
+            className={({ isActive }) => `mt-subnav-item ${isActive ? "active" : ""}`}
+            onClick={() => setOpenMenu(null)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 8l-9-5-9 5v8l9 5 9-5V8Z" />
+              <path d="M3 8l9 5 9-5M12 13v9" />
+            </svg>
+            <span>Sản phẩm</span>
+          </NavLink>
+
+          <NavLink
+            to="/customer-portal"
+            className={({ isActive }) => `mt-subnav-item ${isActive ? "active" : ""}`}
+            onClick={() => setOpenMenu(null)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M7 9h10M7 13h6" />
+            </svg>
+            <span>Thành viên</span>
+          </NavLink>
+
+          {isStaffOrAdmin && (
+            <Link
+              to="/pos"
+              className="mt-subnav-item"
+              onClick={() => setOpenMenu(null)}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="14" rx="2" />
+                <path d="M7 18v2M17 18v2" />
+              </svg>
+              <span>App POS</span>
+            </Link>
+          )}
         </div>
       </div>
     </header>

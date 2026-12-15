@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { employeeService } from "../../services/employeeService";
+import { getCurrentUser } from "../../services/authService";
 import { formatCurrency, parseApiError } from "../../utils/formatters";
 
 export default function StaffPortalPage() {
@@ -56,7 +58,13 @@ export default function StaffPortalPage() {
         setEmployees(empList);
         setShifts(shiftList);
         if (empList.length > 0) {
-          const defaultEmp = empList.find((e) => e.contractType === "PART_TIME") || empList[0];
+          const currentUser = getCurrentUser();
+          const matchedEmp = empList.find(
+            (e) =>
+              (currentUser?.employeeCode && e.code === currentUser.employeeCode) ||
+              (currentUser?.phone && e.phone === currentUser.phone)
+          );
+          const defaultEmp = matchedEmp || empList.find((e) => e.contractType === "PART_TIME") || empList[0];
           setSelectedEmpId((prev) => prev || String(defaultEmp.id));
         }
         if (shiftList.length > 0) {
@@ -155,6 +163,9 @@ export default function StaffPortalPage() {
         <h1 className="section-title" style={{ marginBottom: 0 }}>
           Cổng Nhân viên (Lịch làm Part-time, Chấm công &amp; Lương)
         </h1>
+        <Link to="/pos" className="btn-primary">
+          ← Mở App POS thu ngân
+        </Link>
       </div>
 
       {errorMsg && <div className="alert-error">{errorMsg}</div>}

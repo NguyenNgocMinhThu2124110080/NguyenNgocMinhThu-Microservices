@@ -4,6 +4,7 @@ import { categoryService } from "../../services/categoryService";
 import { brandService } from "../../services/brandService";
 import { supplierService } from "../../services/supplierService";
 import { formatCurrency, parseApiError } from "../../utils/formatters";
+import { getProductImageUrl } from "../../utils/productImages";
 
 const EMPTY_FORM = {
   name: "",
@@ -558,7 +559,7 @@ export default function ProductManagePage() {
               </div>
               <div className="admin-product-detail-preview">
                 <img
-                  src={detailProduct.imageUrl || "/images/default-product.jpg"}
+                  src={getProductImageUrl(detailProduct)}
                   alt={detailProduct.name}
                   onError={(e) => {
                     e.currentTarget.src = "/images/default-product.jpg";
@@ -657,7 +658,7 @@ export default function ProductManagePage() {
                       <td>
                         <div className="admin-table-prod">
                           <img
-                            src={item.imageUrl || "/images/default-product.jpg"}
+                            src={getProductImageUrl(item)}
                             alt={item.name}
                             onError={(e) => {
                               e.currentTarget.src = "/images/default-product.jpg";

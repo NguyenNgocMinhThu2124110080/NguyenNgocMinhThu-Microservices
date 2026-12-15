@@ -26,6 +26,11 @@ export const orderService = {
     return response.data;
   },
 
+  cancel: async (id, reason = "") => {
+    const response = await orderApi.post(`/orders/${id}/cancel`, reason ? { reason } : {});
+    return response.data;
+  },
+
   delete: async (id) => {
     const response = await orderApi.delete(`/orders/${id}`);
     return response.data;

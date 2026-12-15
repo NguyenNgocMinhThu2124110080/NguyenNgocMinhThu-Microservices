@@ -1,6 +1,7 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import ClientLayout from "../layouts/ClientLayout";
 import AdminLayout from "../layouts/AdminLayout";
+import PosLayout from "../layouts/PosLayout";
 import HomePage from "../pages/client/HomePage";
 import ProductListPage from "../pages/client/ProductListPage";
 import ProductDetailPage from "../pages/client/ProductDetailPage";
@@ -9,6 +10,8 @@ import OrderSuccessPage from "../pages/client/OrderSuccessPage";
 import OrderLookupPage from "../pages/client/OrderLookupPage";
 import CustomerPortalPage from "../pages/client/CustomerPortalPage";
 import StaffPortalPage from "../pages/client/StaffPortalPage";
+import LoginPage from "../pages/client/LoginPage";
+import PosPage from "../pages/pos/PosPage";
 import DashboardPage from "../pages/admin/DashboardPage";
 import CategoryManagePage from "../pages/admin/CategoryManagePage";
 import BrandManagePage from "../pages/admin/BrandManagePage";
@@ -24,6 +27,12 @@ export default function AppRoutes() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/login" element={<LoginPage />} />
+
+        <Route path="/pos" element={<PosLayout />}>
+          <Route index element={<PosPage />} />
+        </Route>
+
         <Route element={<ClientLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/products" element={<ProductListPage />} />
@@ -47,6 +56,8 @@ export default function AppRoutes() {
           <Route path="payments" element={<PaymentDebtManagePage />} />
           <Route path="employees" element={<EmployeeManagePage />} />
         </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );

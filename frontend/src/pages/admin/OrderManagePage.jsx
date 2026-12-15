@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { orderService } from "../../services/orderService";
-import { productService } from "../../services/productService";
-import { customerService } from "../../services/customerService";
 import {
   ORDER_STATUS_OPTIONS,
   formatCurrency,
@@ -21,20 +20,9 @@ const EMPTY_EDIT_FORM = {
 
 export default function OrderManagePage() {
   const [orders, setOrders] = useState([]);
-  const [products, setProducts] = useState([]);
-  const [showPosForm, setShowPosForm] = useState(false);
-  const [posForm, setPosForm] = useState({
-    customerName: "Khách lẻ tại quầy",
-    customerPhone: "0900000000",
-    paymentMethod: "CASH",
-    paidAmount: "",
-    usedPoints: 0,
-    notes: "Hóa đơn bán trực tiếp tại quầy",
-    items: [{ productId: "", quantity: 1 }],
-  });
-  const [posCustomer, setPosCustomer] = useState(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
+  const [channelFilter, setChannelFilter] = useState("");
   const [keyword, setKeyword] = useState("");
 
   const [detailOrder, setDetailOrder] = useState(null);
@@ -91,61 +79,6 @@ export default function OrderManagePage() {
       active = false;
     };
   }, [statusFilter]);
-
-  useEffect(() => {
-    productService.getAll().then(setProducts).catch(() => {});
-  }, []);
-
-  async function handleLookupPosCustomer() {
-    setPosCustomer(null);
-    const phone = posForm.customerPhone.trim();
-    if (!phone) return;
-    try {
-      const c = await customerService.getByPhone(phone);
-      setPosCustomer(c);
-      setPosForm((prev) => ({ ...prev, customerName: c.fullName }));
-    } catch {
-      setPosCustomer(null);
-    }
-  }
-
-  async function handleCreatePosOrder(e) {
-    e.preventDefault();
-    setPageError("");
-    setSuccessMsg("");
-    try {
-      const payload = {
-        customerName: posForm.customerName.trim(),
-        customerPhone: posForm.customerPhone.trim(),
-        shippingAddress: "Mua trực tiếp tại quầy MITHORA MART",
-        paymentMethod: posForm.paymentMethod,
-        notes: posForm.notes.trim() || null,
-        customerId: posCustomer?.id || null,
-        usedPoints: Number(posForm.usedPoints || 0),
-        paidAmount: posForm.paidAmount === "" ? null : Number(posForm.paidAmount),
-        orderChannel: "POS",
-        items: posForm.items.map((it) => ({
-          productId: Number(it.productId),
-          quantity: Number(it.quantity),
-        })),
-      };
-      const created = await orderService.create(payload);
-      setSuccessMsg(`Đã tạo hóa đơn tại quầy #${created.id} (${formatCurrency(created.totalAmount)}).`);
-      setShowPosForm(false);
-      setPosForm({
-        customerName: "Khách lẻ tại quầy",
-        customerPhone: "0900000000",
-        paymentMethod: "CASH",
-        paidAmount: "",
-        usedPoints: 0,
-        notes: "Hóa đơn bán trực tiếp tại quầy",
-        items: [{ productId: "", quantity: 1 }],
-      });
-      await loadOrders(statusFilter);
-    } catch (error) {
-      setPageError(parseApiError(error, "Không thể tạo hóa đơn tại quầy.").message);
-    }
-  }
 
   async function handleViewDetail(id) {
     setPageError("");
@@ -263,30 +196,49 @@ export default function OrderManagePage() {
     }
   }
 
+  async function handleCancelDetailOrder() {
+    if (!detailOrder) return;
+    if (!window.confirm(`Hủy đơn hàng #${detailOrder.id} và hoàn tồn kho về hệ thống?`)) {
+      return;
+    }
+    setPageError("");
+    setSuccessMsg("");
+    try {
+      setUpdatingStatus(true);
+      const updated = await orderService.cancel(detailOrder.id, "Quản trị viên hủy đơn");
+      setDetailOrder(updated);
+      setStatusDraft(updated.status);
+      setSuccessMsg(`Đã hủy đơn hàng #${updated.id} và gửi yêu cầu hoàn kho.`);
+      await loadOrders(statusFilter);
+    } catch (error) {
+      setPageError(parseApiError(error, "Không thể hủy đơn hàng.").message);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  }
+
   const filteredOrders = orders.filter((order) => {
+    const channel = (order.orderChannel || "ONLINE").toUpperCase();
+    const matchChannel = !channelFilter || channel === channelFilter;
     const q = keyword.trim().toLowerCase();
-    if (!q) return true;
-    return (
+    const matchSearch =
+      !q ||
       String(order.id).includes(q) ||
       String(order.customerName || "").toLowerCase().includes(q) ||
-      String(order.customerPhone || "").toLowerCase().includes(q)
-    );
+      String(order.customerPhone || "").toLowerCase().includes(q);
+    return matchChannel && matchSearch;
   });
 
   return (
     <div className="admin-page">
       <div className="admin-page-header">
         <h1 className="section-title" style={{ marginBottom: 0 }}>
-          Quản lý đơn hàng &amp; Bán tại quầy (POS)
+          Quản lý đơn hàng (Online &amp; POS)
         </h1>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => setShowPosForm((prev) => !prev)}
-          >
-            {showPosForm ? "Đóng form POS" : "+ Tạo hóa đơn tại quầy (POS)"}
-          </button>
+          <Link to="/pos" className="btn-primary">
+            Mở App POS bán tại quầy →
+          </Link>
           <button
             type="button"
             className="btn-outline"
@@ -301,149 +253,8 @@ export default function OrderManagePage() {
       {pageError && <div className="alert-error">{pageError}</div>}
       {successMsg && <div className="alert-success">{successMsg}</div>}
 
-      {showPosForm && (
-        <section className="admin-card" style={{ marginBottom: 18 }}>
-          <h2 className="admin-card-title">Lập hóa đơn bán hàng tại quầy (POS)</h2>
-          <form onSubmit={handleCreatePosOrder} className="admin-form">
-            <div className="form-row-3">
-              <div className="form-field">
-                <label>SĐT khách hàng (tra cứu tích điểm)</label>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <input
-                    type="text"
-                    value={posForm.customerPhone}
-                    onChange={(e) => setPosForm({ ...posForm, customerPhone: e.target.value })}
-                    style={{ flex: 1 }}
-                  />
-                  <button type="button" className="btn-outline" onClick={handleLookupPosCustomer}>Tìm</button>
-                </div>
-                {posCustomer && (
-                  <span style={{ fontSize: "0.8rem", color: "var(--sage-accent)", fontWeight: 700 }}>
-                    {posCustomer.tier} • Hiện có {posCustomer.points} điểm
-                  </span>
-                )}
-              </div>
-              <div className="form-field">
-                <label>Tên khách hàng *</label>
-                <input
-                  type="text"
-                  value={posForm.customerName}
-                  onChange={(e) => setPosForm({ ...posForm, customerName: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="form-field">
-                <label>Phương thức thanh toán</label>
-                <select
-                  value={posForm.paymentMethod}
-                  onChange={(e) => setPosForm({ ...posForm, paymentMethod: e.target.value })}
-                >
-                  <option value="CASH">Tiền mặt tại quầy</option>
-                  <option value="QR">Quét mã QR</option>
-                  <option value="BANK_TRANSFER">Chuyển khoản</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="form-field">
-              <label>Sản phẩm mua *</label>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {posForm.items.map((it, idx) => (
-                  <div key={idx} className="form-row-2" style={{ alignItems: "center" }}>
-                    <select
-                      value={it.productId}
-                      onChange={(e) => {
-                        const next = [...posForm.items];
-                        next[idx] = { ...next[idx], productId: e.target.value };
-                        setPosForm({ ...posForm, items: next });
-                      }}
-                      required
-                    >
-                      <option value="">-- Chọn sản phẩm --</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          #{p.id} {p.name} ({formatCurrency(p.price)})
-                        </option>
-                      ))}
-                    </select>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <input
-                        type="number"
-                        min="1"
-                        value={it.quantity}
-                        onChange={(e) => {
-                          const next = [...posForm.items];
-                          next[idx] = { ...next[idx], quantity: e.target.value };
-                          setPosForm({ ...posForm, items: next });
-                        }}
-                        required
-                      />
-                      {posForm.items.length > 1 && (
-                        <button
-                          type="button"
-                          className="btn-sm btn-sm-delete"
-                          onClick={() =>
-                            setPosForm({
-                              ...posForm,
-                              items: posForm.items.filter((_, i) => i !== idx),
-                            })
-                          }
-                        >
-                          X
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="btn-outline"
-                style={{ marginTop: 8, width: "fit-content" }}
-                onClick={() => setPosForm({ ...posForm, items: [...posForm.items, { productId: "", quantity: 1 }] })}
-              >
-                + Thêm sản phẩm
-              </button>
-            </div>
-
-            <div className="form-row-3">
-              <div className="form-field">
-                <label>Đổi điểm thưởng</label>
-                <input
-                  type="number"
-                  min="0"
-                  max={posCustomer ? posCustomer.points : 0}
-                  value={posForm.usedPoints}
-                  onChange={(e) => setPosForm({ ...posForm, usedPoints: e.target.value })}
-                />
-              </div>
-              <div className="form-field">
-                <label>Số tiền thu ngay (trống = thu đủ)</label>
-                <input
-                  type="number"
-                  min="0"
-                  placeholder="Nhập 0 để ghi nợ..."
-                  value={posForm.paidAmount}
-                  onChange={(e) => setPosForm({ ...posForm, paidAmount: e.target.value })}
-                />
-              </div>
-              <div className="form-field">
-                <label>Ghi chú</label>
-                <input
-                  type="text"
-                  value={posForm.notes}
-                  onChange={(e) => setPosForm({ ...posForm, notes: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <button type="submit" className="btn-success">Xuất hóa đơn tại quầy</button>
-          </form>
-        </section>
-      )}
-
       <section className="admin-card">
-        <div className="admin-toolbar" style={{ flexWrap: "wrap" }}>
+        <div className="admin-toolbar" style={{ flexWrap: "wrap", gap: 10 }}>
           <div className="category-chips" style={{ marginBottom: 0 }}>
             <button
               type="button"
@@ -464,13 +275,24 @@ export default function OrderManagePage() {
             ))}
           </div>
 
-          <input
-            type="text"
-            className="admin-search-input"
-            placeholder="Tìm mã ĐH, tên khách, SĐT..."
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-          />
+          <div className="admin-filter-row">
+            <select
+              className="admin-filter-select"
+              value={channelFilter}
+              onChange={(e) => setChannelFilter(e.target.value)}
+            >
+              <option value="">Tất cả kênh bán</option>
+              <option value="ONLINE">Đơn Online</option>
+              <option value="POS">Tại quầy (POS)</option>
+            </select>
+            <input
+              type="text"
+              className="admin-search-input"
+              placeholder="Tìm mã ĐH, tên khách, SĐT..."
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+          </div>
         </div>
 
         {loading ? (
@@ -531,6 +353,12 @@ export default function OrderManagePage() {
                           <button
                             type="button"
                             className="btn-sm btn-sm-edit"
+                            disabled={order.status === "COMPLETED" || order.status === "CANCELLED"}
+                            title={
+                              order.status === "COMPLETED" || order.status === "CANCELLED"
+                                ? "Đơn đã hoàn thành hoặc đã hủy không được sửa"
+                                : "Sửa đơn hàng"
+                            }
                             onClick={() => handleStartEdit(order.id)}
                           >
                             Sửa
@@ -538,6 +366,12 @@ export default function OrderManagePage() {
                           <button
                             type="button"
                             className="btn-sm btn-sm-delete"
+                            disabled={order.status === "COMPLETED"}
+                            title={
+                              order.status === "COMPLETED"
+                                ? "Không được phép xóa đơn đã hoàn thành"
+                                : "Xóa đơn hàng"
+                            }
                             onClick={() => handleDelete(order)}
                           >
                             Xóa
@@ -596,9 +430,24 @@ export default function OrderManagePage() {
                     </option>
                   ))}
                 </select>
-                <button type="submit" className="btn-primary" disabled={updatingStatus}>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={updatingStatus || detailOrder.status === "COMPLETED" || detailOrder.status === "CANCELLED"}
+                >
                   {updatingStatus ? "Đang lưu..." : "Lưu trạng thái"}
                 </button>
+                {detailOrder.status !== "COMPLETED" && detailOrder.status !== "CANCELLED" && (
+                  <button
+                    type="button"
+                    className="btn-sm btn-sm-delete"
+                    style={{ padding: "8px 12px" }}
+                    disabled={updatingStatus}
+                    onClick={handleCancelDetailOrder}
+                  >
+                    Hủy &amp; Hoàn kho
+                  </button>
+                )}
               </form>
 
               <table className="order-table" style={{ marginBottom: 10 }}>

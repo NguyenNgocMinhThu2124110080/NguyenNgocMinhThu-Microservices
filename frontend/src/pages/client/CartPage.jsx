@@ -3,10 +3,13 @@ import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { orderService } from "../../services/orderService";
 import { customerService } from "../../services/customerService";
 import { paymentDebtService } from "../../services/paymentDebtService";
+import { getCurrentUser } from "../../services/authService";
 import { formatCurrency, parseApiError } from "../../utils/formatters";
+import { getProductImageUrl } from "../../utils/productImages";
 
 export default function CartPage() {
   const navigate = useNavigate();
+  const currentUser = getCurrentUser();
   const {
     cartItems = [],
     updateCartQuantity,
@@ -14,13 +17,13 @@ export default function CartPage() {
     clearCart,
   } = useOutletContext() || {};
 
-  const [customerInfo, setCustomerInfo] = useState({
-    customerName: "",
-    customerPhone: "",
+  const [customerInfo, setCustomerInfo] = useState(() => ({
+    customerName: currentUser?.role === "Customer" ? currentUser.fullName.split(" (")[0] : "",
+    customerPhone: currentUser?.role === "Customer" ? currentUser.phone || "" : "",
     shippingAddress: "",
     paymentMethod: "COD",
     notes: "",
-  });
+  }));
   const [matchedCustomer, setMatchedCustomer] = useState(null);
   const [pointsToUse, setPointsToUse] = useState(0);
   const [pointsDiscount, setPointsDiscount] = useState(0);
@@ -183,7 +186,7 @@ export default function CartPage() {
                       <td>
                         <div className="admin-table-prod">
                           <img
-                            src={item.imageUrl || "/images/default-product.jpg"}
+                            src={getProductImageUrl(item)}
                             alt={item.name}
                             onError={(e) => {
                               e.currentTarget.src = "/images/default-product.jpg";

@@ -5,6 +5,8 @@
  */
 
 const AUTH_STORAGE_KEY = "mithora_mart_mock_user";
+const LOGGED_OUT_MARKER = "__LOGGED_OUT__";
+export const AUTH_CHANGE_EVENT = "mithora-auth-change";
 
 export const MOCK_ACCOUNTS = [
   {
@@ -15,17 +17,19 @@ export const MOCK_ACCOUNTS = [
     role: "Admin",
     phone: "0901234567",
     employeeCode: "NV001",
-    description: "Toàn quyền quản lý hệ thống Admin & POS",
+    defaultRoute: "/admin",
+    description: "Toàn quyền trang Quản trị Admin & mở App POS",
   },
   {
     id: 2,
     username: "staff",
     password: "123",
-    fullName: "Lê Hoàng Nam (Nhân viên)",
+    fullName: "Lê Hoàng Nam (Thu ngân POS)",
     role: "Staff",
     phone: "0908881122",
     employeeCode: "NV002",
-    description: "Nhân viên bán hàng Part-time / Cổng nhân viên",
+    defaultRoute: "/pos",
+    description: "Nhân viên bán hàng — đăng nhập vào thẳng App POS tại quầy",
   },
   {
     id: 3,
@@ -35,13 +39,36 @@ export const MOCK_ACCOUNTS = [
     role: "Customer",
     phone: "0912345678",
     employeeCode: null,
-    description: "Khách hàng mua sắm, tích điểm & theo dõi công nợ",
+    defaultRoute: "/",
+    description: "Khách hàng mua sắm Online, tích điểm & theo dõi đơn",
   },
 ];
+
+function notifyAuthChange() {
+  try {
+    window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+  } catch {
+    // Bỏ qua trong môi trường non-browser
+  }
+}
+
+export const getDefaultRouteByRole = (role) => {
+  switch (role) {
+    case "Staff":
+      return "/pos";
+    case "Admin":
+      return "/admin";
+    default:
+      return "/";
+  }
+};
 
 export const getCurrentUser = () => {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (raw === LOGGED_OUT_MARKER) {
+      return null;
+    }
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.username && parsed.role) {
@@ -56,8 +83,9 @@ export const getCurrentUser = () => {
 
 export const loginMock = (username, password) => {
   const matched = MOCK_ACCOUNTS.find(
-    (acc) => acc.username.toLowerCase() === String(username || "").trim().toLowerCase()
-      && acc.password === String(password || "")
+    (acc) =>
+      acc.username.toLowerCase() === String(username || "").trim().toLowerCase() &&
+      acc.password === String(password || "")
   );
   if (!matched) {
     return null;
@@ -75,6 +103,7 @@ export const loginMock = (username, password) => {
   } catch {
     // Bỏ qua lỗi ghi localStorage
   }
+  notifyAuthChange();
   return safeUser;
 };
 
@@ -86,10 +115,11 @@ export const switchMockUserByUsername = (username) => {
 
 export const logoutMock = () => {
   try {
-    localStorage.removeItem(AUTH_STORAGE_KEY);
+    localStorage.setItem(AUTH_STORAGE_KEY, LOGGED_OUT_MARKER);
   } catch {
     // Bỏ qua lỗi xóa localStorage
   }
+  notifyAuthChange();
 };
 
 export const hasAnyRole = (roles = []) => {
