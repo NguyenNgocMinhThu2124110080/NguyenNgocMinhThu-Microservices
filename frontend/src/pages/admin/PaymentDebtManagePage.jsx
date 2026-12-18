@@ -328,7 +328,7 @@ export default function PaymentDebtManagePage() {
                               QR
                             </button>
                           )}
-                          {tx.direction === "IN" && tx.status !== "REFUNDED" && (
+                          {tx.direction === "IN" && tx.status === "CONFIRMED" && (
                             <button type="button" className="btn-sm btn-sm-delete" onClick={() => handleRefund(tx)}>
                               Hoàn
                             </button>

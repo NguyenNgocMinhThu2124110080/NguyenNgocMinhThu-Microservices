@@ -18,6 +18,7 @@ export default function ProductDetailPage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [addedNotice, setAddedNotice] = useState("");
+  const [stockError, setStockError] = useState("");
 
   useEffect(() => {
     async function loadDetail() {
@@ -25,6 +26,7 @@ export default function ProductDetailPage() {
         setLoading(true);
         setErrorMessage("");
         setAddedNotice("");
+        setStockError("");
         setQuantity(1);
         const [data, liveStock] = await Promise.all([
           productService.getById(id),
@@ -56,9 +58,15 @@ export default function ProductDetailPage() {
     loadDetail();
   }, [id]);
 
-  function handleAddToCart(redirectToCart = false) {
+  async function handleAddToCart(redirectToCart = false) {
     if (!product || !addToCart) return;
-    addToCart(product, quantity);
+    setAddedNotice("");
+    setStockError("");
+    const result = await addToCart(product, quantity);
+    if (result && result.ok === false) {
+      setStockError(result.message);
+      return;
+    }
     if (redirectToCart) {
       navigate("/cart");
       return;
@@ -102,6 +110,8 @@ export default function ProductDetailPage() {
         <span>/</span>
         <span className="breadcrumb-current">{product.name}</span>
       </nav>
+
+      {stockError && <div className="alert-error">{stockError}</div>}
 
       {addedNotice && (
         <div className="alert-success" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>

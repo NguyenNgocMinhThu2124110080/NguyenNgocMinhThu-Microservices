@@ -4,12 +4,19 @@ import { getProductImageUrl } from "../utils/productImages";
 
 export default function ProductCard({ product, onAddToCart }) {
   const [justAdded, setJustAdded] = useState(false);
+  const [stockMsg, setStockMsg] = useState("");
 
   const isAvailable = product.status !== false && (product.quantity ?? 0) > 0;
 
-  function handleAdd() {
+  async function handleAdd() {
     if (!isAvailable || !onAddToCart) return;
-    onAddToCart(product, 1);
+    setStockMsg("");
+    const result = await onAddToCart(product, 1);
+    if (result && result.ok === false) {
+      setStockMsg(result.message);
+      window.setTimeout(() => setStockMsg(""), 3500);
+      return;
+    }
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 1100);
   }
@@ -52,6 +59,11 @@ export default function ProductCard({ product, onAddToCart }) {
         >
           {justAdded ? "✓ Đã thêm vào giỏ" : "+ Thêm vào giỏ"}
         </button>
+        {stockMsg && (
+          <div className="alert-error" style={{ marginTop: 8, marginBottom: 0, fontSize: "0.8rem" }}>
+            {stockMsg}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -11,4 +11,5 @@ public interface PointTransactionRepository extends JpaRepository<PointTransacti
     List<PointTransaction> findAllByOrderByIdDesc();
     List<PointTransaction> findByCustomerIdOrderByIdDesc(Long customerId);
     boolean existsByOrderIdAndCustomerIdAndType(Long orderId, Long customerId, String type);
+    List<PointTransaction> findByOrderId(Long orderId);
 }

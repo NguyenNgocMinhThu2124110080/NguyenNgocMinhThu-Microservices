@@ -10,5 +10,6 @@ public record OrderPaymentMessage(
         BigDecimal totalAmount,
         BigDecimal paidAmount,
         String paymentMethod,
+        String orderChannel,
         String note
 ) {}

@@ -28,6 +28,9 @@ public class RabbitMQConfig {
     public static final String PAYMENT_ORDER_CANCEL_QUEUE = "payment.order.cancel.queue";
     public static final String PAYMENT_ORDER_CANCEL_ROUTING_KEY = "payment.order.cancel";
 
+    public static final String PAYMENT_ORDER_COMPLETE_QUEUE = "payment.order.complete.queue";
+    public static final String PAYMENT_ORDER_COMPLETE_ROUTING_KEY = "payment.order.complete";
+
     public static final String INVENTORY_EXCHANGE = "inventory.exchange";
     public static final String PAYMENT_IMPORT_QUEUE = "payment.import.queue";
     public static final String PAYMENT_IMPORT_ROUTING_KEY = "payment.import";
@@ -64,6 +67,16 @@ public class RabbitMQConfig {
     @Bean
     public Binding paymentOrderCancelBinding(Queue paymentOrderCancelQueue, DirectExchange orderExchange) {
         return BindingBuilder.bind(paymentOrderCancelQueue).to(orderExchange).with(PAYMENT_ORDER_CANCEL_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue paymentOrderCompleteQueue() {
+        return new Queue(PAYMENT_ORDER_COMPLETE_QUEUE, true);
+    }
+
+    @Bean
+    public Binding paymentOrderCompleteBinding(Queue paymentOrderCompleteQueue, DirectExchange orderExchange) {
+        return BindingBuilder.bind(paymentOrderCompleteQueue).to(orderExchange).with(PAYMENT_ORDER_COMPLETE_ROUTING_KEY);
     }
 
     @Bean

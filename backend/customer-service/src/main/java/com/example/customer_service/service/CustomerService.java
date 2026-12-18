@@ -8,6 +8,8 @@ import com.example.customer_service.exception.ResourceNotFoundException;
 import com.example.customer_service.repository.CustomerRepository;
 import com.example.customer_service.repository.PointRuleRepository;
 import com.example.customer_service.repository.PointTransactionRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +23,8 @@ import java.util.List;
  */
 @Service
 public class CustomerService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerService.class);
 
     private final CustomerRepository customerRepository;
     private final PointRuleRepository ruleRepository;
@@ -226,6 +230,88 @@ public class CustomerService {
                 customerRepository.save(customer);
             }
         }
+    }
+
+    /**
+     * Consumer RabbitMQ xử lý khi đơn hàng bị hủy:
+     * hoàn lại điểm đã đổi (REDEEM), thu hồi điểm đã tích lũy (EARN), cập nhật lại chi tiêu & hạng thành viên.
+     */
+    @Transactional
+    public void processOrderCancelPoints(OrderCancelPointsMessage msg) {
+        if (msg == null || msg.orderId() == null) {
+            throw new IllegalArgumentException("Thiếu orderId trong message hủy điểm đơn hàng");
+        }
+        Long orderId = msg.orderId();
+        List<PointTransaction> orderTxs = transactionRepository.findByOrderId(orderId);
+
+        Customer customer = null;
+        if (msg.customerId() != null) {
+            customer = customerRepository.findById(msg.customerId()).orElse(null);
+        }
+        if (customer == null && !orderTxs.isEmpty()) {
+            customer = customerRepository.findById(orderTxs.get(0).getCustomerId()).orElse(null);
+        }
+        if (customer == null && msg.customerPhone() != null && !msg.customerPhone().isBlank()) {
+            customer = customerRepository.findByPhone(msg.customerPhone().trim()).orElse(null);
+        }
+        if (customer == null) {
+            log.info("Không tìm thấy hồ sơ thành viên cần hoàn/thu hồi điểm cho đơn hủy #{}", orderId);
+            return;
+        }
+
+        if (transactionRepository.existsByOrderIdAndCustomerIdAndType(orderId, customer.getId(), "CANCEL_REFUND")
+                || transactionRepository.existsByOrderIdAndCustomerIdAndType(orderId, customer.getId(), "CANCEL_REVOKE")
+                || transactionRepository.existsByOrderIdAndCustomerIdAndType(orderId, customer.getId(), "CANCEL_ORDER")) {
+            log.info("Bỏ qua đơn hủy #{} vì đã hoàn/thu hồi điểm trước đó", orderId);
+            return;
+        }
+
+        int redeemedBack = orderTxs.stream()
+                .filter(t -> "REDEEM".equals(t.getType()))
+                .mapToInt(t -> Math.abs(t.getPointsChange()))
+                .sum();
+        int earnedRevoke = orderTxs.stream()
+                .filter(t -> "EARN".equals(t.getType()))
+                .mapToInt(t -> Math.max(0, t.getPointsChange()))
+                .sum();
+
+        BigDecimal orderAmt = msg.finalAmount() != null ? msg.finalAmount() : BigDecimal.ZERO;
+        if (orderAmt.compareTo(BigDecimal.ZERO) > 0 && !orderTxs.isEmpty()) {
+            BigDecimal currentSpent = customer.getTotalSpent() != null ? customer.getTotalSpent() : BigDecimal.ZERO;
+            BigDecimal nextSpent = currentSpent.subtract(orderAmt).max(BigDecimal.ZERO);
+            customer.setTotalSpent(nextSpent);
+            customer.setTier(computeTier(nextSpent));
+        } else if (orderAmt.compareTo(BigDecimal.ZERO) > 0 && customer.getTotalSpent() != null
+                && customer.getTotalSpent().compareTo(orderAmt) >= 0) {
+            BigDecimal nextSpent = customer.getTotalSpent().subtract(orderAmt);
+            customer.setTotalSpent(nextSpent);
+            customer.setTier(computeTier(nextSpent));
+        }
+
+        if (redeemedBack > 0) {
+            int cur = customer.getPoints() != null ? customer.getPoints() : 0;
+            customer.setPoints(cur + redeemedBack);
+            customer = customerRepository.save(customer);
+            recordTransaction(customer, orderId, "CANCEL_REFUND", redeemedBack,
+                    "Hoàn điểm đã đổi do hủy đơn hàng #" + orderId);
+        }
+
+        if (earnedRevoke > 0) {
+            int cur = customer.getPoints() != null ? customer.getPoints() : 0;
+            int actualRevoke = Math.min(cur, earnedRevoke);
+            customer.setPoints(cur - actualRevoke);
+            customer = customerRepository.save(customer);
+            recordTransaction(customer, orderId, "CANCEL_REVOKE", -actualRevoke,
+                    "Thu hồi điểm tích lũy do hủy đơn hàng #" + orderId);
+        }
+
+        if (redeemedBack == 0 && earnedRevoke == 0) {
+            customer = customerRepository.save(customer);
+            recordTransaction(customer, orderId, "CANCEL_ORDER", 0,
+                    "Cập nhật chi tiêu & hạng thành viên do hủy đơn hàng #" + orderId);
+        }
+        log.info("Đã hoàn/thu hồi điểm cho đơn hủy #{} (hoàn +{}, thu hồi -{})",
+                orderId, redeemedBack, earnedRevoke);
     }
 
     private Customer findOrCreateCustomerForOrder(CustomerPointsMessage msg) {

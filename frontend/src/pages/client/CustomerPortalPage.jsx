@@ -4,7 +4,7 @@ import { customerService } from "../../services/customerService";
 import { orderService } from "../../services/orderService";
 import { paymentDebtService } from "../../services/paymentDebtService";
 import { getCurrentUser } from "../../services/authService";
-import { formatCurrency, formatDateTime, getOrderStatusInfo, parseApiError } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, getOrderStatusInfo, getPointTransactionBadgeClass, parseApiError } from "../../utils/formatters";
 
 export default function CustomerPortalPage() {
   const currentUser = getCurrentUser();
@@ -222,7 +222,7 @@ export default function CustomerPortalPage() {
                     <tbody>
                       {pointTx.map((tx) => (
                         <tr key={tx.id}>
-                          <td><span className="status-badge badge-confirmed">{tx.type}</span></td>
+                          <td><span className={`status-badge ${getPointTransactionBadgeClass(tx.type)}`}>{tx.type}</span></td>
                           <td>
                             <strong style={{ color: tx.pointsChange < 0 ? "var(--coral-accent)" : "var(--sage-accent)" }}>
                               {tx.pointsChange > 0 ? `+${tx.pointsChange}` : tx.pointsChange} điểm

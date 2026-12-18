@@ -12,6 +12,8 @@ import com.example.order_service.dto.CustomerRedeemPreview;
 import com.example.order_service.dto.EmailMessage;
 import com.example.order_service.dto.InventoryResponse;
 import com.example.order_service.dto.OrderCancelPaymentMessage;
+import com.example.order_service.dto.OrderCancelPointsMessage;
+import com.example.order_service.dto.OrderCompletePaymentMessage;
 import com.example.order_service.dto.OrderItemRequest;
 import com.example.order_service.dto.OrderPaymentMessage;
 import com.example.order_service.dto.OrderRequest;
@@ -49,6 +51,11 @@ public class OrderService {
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
     private static final Set<String> ALLOWED_STATUSES = Set.of(
             "PENDING", "CONFIRMED", "SHIPPING", "COMPLETED", "CANCELLED"
+    );
+    private static final Map<String, Set<String>> ALLOWED_TRANSITIONS = Map.of(
+            "PENDING", Set.of("CONFIRMED", "CANCELLED"),
+            "CONFIRMED", Set.of("SHIPPING", "COMPLETED", "CANCELLED"),
+            "SHIPPING", Set.of("COMPLETED", "CANCELLED")
     );
 
     private final OrderRepository repository;
@@ -237,7 +244,9 @@ public class OrderService {
             discount = subtotalAmount;
         }
         BigDecimal finalAmount = subtotalAmount.subtract(discount);
-        BigDecimal paidAmount = request.paidAmount() != null ? request.paidAmount() : finalAmount;
+        boolean isOnlineCod = "ONLINE".equals(channel) && "COD".equalsIgnoreCase(paymentMethod);
+        BigDecimal defaultPaid = isOnlineCod ? BigDecimal.ZERO : finalAmount;
+        BigDecimal paidAmount = request.paidAmount() != null ? request.paidAmount() : defaultPaid;
         if (paidAmount.compareTo(finalAmount) > 0) {
             paidAmount = finalAmount;
         }
@@ -278,6 +287,7 @@ public class OrderService {
                 finalAmount,
                 paidAmount,
                 saved.getPaymentMethod(),
+                saved.getOrderChannel(),
                 saved.getNotes()
         ));
         sendOrderEmail(
@@ -348,11 +358,9 @@ public class OrderService {
         if (request.status() != null && !request.status().isBlank()) {
             String target = normalizeStatus(request.status());
             validateTargetStatus(target);
-            if ("CANCELLED".equals(target)) {
-                repository.save(existing);
-                return cancelOrder(id, request.notes());
+            if (!target.equals(currentStatus)) {
+                return applyValidatedStatusTransition(existing, currentStatus, target, request.notes());
             }
-            existing.setStatus(target);
         }
         return toResponse(repository.save(existing));
     }
@@ -365,20 +373,29 @@ public class OrderService {
         String targetStatus = normalizeStatus(request.status());
         validateTargetStatus(targetStatus);
 
-        if ("CANCELLED".equals(targetStatus)) {
-            return cancelOrder(id, null);
-        }
         if ("COMPLETED".equals(currentStatus) || "CANCELLED".equals(currentStatus)) {
             throw new IllegalStateException("Không thể thay đổi trạng thái của đơn hàng đã hoàn thành hoặc đã hủy");
         }
+        if (targetStatus.equals(currentStatus)) {
+            return toResponse(existing);
+        }
+        return applyValidatedStatusTransition(existing, currentStatus, targetStatus, null);
+    }
+
+    private OrderResponse applyValidatedStatusTransition(
+            Order existing, String currentStatus, String targetStatus, String cancelReason) {
+        validateStatusTransition(currentStatus, targetStatus);
+        if ("CANCELLED".equals(targetStatus)) {
+            repository.save(existing);
+            return cancelOrder(existing.getId(), cancelReason);
+        }
         existing.setStatus(targetStatus);
+        if ("COMPLETED".equals(targetStatus)) {
+            applyCompletionPaymentIfCod(existing);
+        }
         Order saved = repository.save(existing);
         if ("COMPLETED".equals(targetStatus)) {
-            sendOrderEmail(
-                    saved,
-                    "Đơn hàng #" + saved.getId() + " đã hoàn thành",
-                    "Cảm ơn quý khách " + saved.getCustomerName() + " đã mua sắm tại MITHORA MART."
-            );
+            handleOrderCompletedSideEffects(saved);
         }
         return toResponse(saved);
     }
@@ -389,7 +406,8 @@ public class OrderService {
      * 2. Cập nhật trạng thái đơn sang CANCELLED.
      * 3. Gửi message hoàn tồn kho sang Inventory Service (inventory.restore.queue).
      * 4. Gửi message hủy công nợ/giao dịch chờ sang Payment Service (payment.order.cancel.queue).
-     * 5. Gửi thông báo hủy đơn vào email.queue.
+     * 5. Gửi message hoàn/thu hồi điểm thưởng sang Customer Service (customer.points.cancel.queue).
+     * 6. Gửi thông báo hủy đơn vào email.queue.
      */
     @Transactional
     public OrderResponse cancelOrder(Long id, String reason) {
@@ -422,12 +440,20 @@ public class OrderService {
         orderEventProducer.sendOrderCancelPayment(
                 new OrderCancelPaymentMessage(saved.getId(), cleanReason)
         );
+        orderEventProducer.sendOrderCancelPoints(
+                new OrderCancelPointsMessage(
+                        saved.getId(),
+                        saved.getCustomerId(),
+                        saved.getCustomerPhone(),
+                        saved.getFinalAmount() != null ? saved.getFinalAmount() : saved.getTotalAmount()
+                )
+        );
         sendOrderEmail(
                 saved,
                 "Thông báo hủy đơn hàng #" + saved.getId(),
-                "Đơn hàng #" + saved.getId() + " đã được hủy và hoàn lại tồn kho."
+                "Đơn hàng #" + saved.getId() + " đã được hủy, hoàn tồn kho và cập nhật điểm thưởng."
         );
-        log.info("Đã hủy đơn hàng #{} và phát sự kiện hoàn kho/thông báo qua RabbitMQ", saved.getId());
+        log.info("Đã hủy đơn hàng #{} và phát sự kiện hoàn kho/công nợ/điểm qua RabbitMQ", saved.getId());
         return toResponse(saved);
     }
 
@@ -476,5 +502,39 @@ public class OrderService {
         if (!ALLOWED_STATUSES.contains(status)) {
             throw new IllegalArgumentException("Trạng thái đơn hàng không hợp lệ: " + status);
         }
+    }
+
+    private void validateStatusTransition(String currentStatus, String targetStatus) {
+        Set<String> nextAllowed = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
+        if (!nextAllowed.contains(targetStatus)) {
+            throw new IllegalStateException(
+                    "Không thể chuyển trạng thái từ '" + currentStatus + "' sang '" + targetStatus
+                            + "'. Bước hợp lệ tiếp theo: " + String.join(", ", nextAllowed)
+            );
+        }
+    }
+
+    private void applyCompletionPaymentIfCod(Order order) {
+        String ch = order.getOrderChannel() != null ? order.getOrderChannel() : "ONLINE";
+        if ("ONLINE".equalsIgnoreCase(ch) && "COD".equalsIgnoreCase(order.getPaymentMethod())) {
+            BigDecimal due = order.getFinalAmount() != null ? order.getFinalAmount() : order.getTotalAmount();
+            if (due != null) {
+                order.setPaidAmount(due);
+            }
+        }
+    }
+
+    private void handleOrderCompletedSideEffects(Order saved) {
+        if ("COD".equalsIgnoreCase(saved.getPaymentMethod())) {
+            BigDecimal collected = saved.getFinalAmount() != null ? saved.getFinalAmount() : saved.getTotalAmount();
+            orderEventProducer.sendOrderCompletePayment(
+                    new OrderCompletePaymentMessage(saved.getId(), collected, saved.getPaymentMethod())
+            );
+        }
+        sendOrderEmail(
+                saved,
+                "Đơn hàng #" + saved.getId() + " đã hoàn thành",
+                "Cảm ơn quý khách " + saved.getCustomerName() + " đã mua sắm tại MITHORA MART."
+        );
     }
 }

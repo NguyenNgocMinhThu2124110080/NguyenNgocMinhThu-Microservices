@@ -3,6 +3,7 @@ package com.example.payment_debt_service.messaging;
 import com.example.payment_debt_service.config.RabbitMQConfig;
 import com.example.payment_debt_service.dto.ImportPaymentMessage;
 import com.example.payment_debt_service.dto.OrderCancelPaymentMessage;
+import com.example.payment_debt_service.dto.OrderCompletePaymentMessage;
 import com.example.payment_debt_service.dto.OrderPaymentMessage;
 import com.example.payment_debt_service.dto.SalaryPaymentMessage;
 import com.example.payment_debt_service.service.PaymentDebtService;
@@ -45,6 +46,18 @@ public class PaymentConsumer {
             paymentDebtService.cancelOrderPaymentAndDebt(message);
         } catch (Exception ex) {
             log.error("Lỗi xử lý hủy công nợ đơn #{}: {}",
+                    message != null ? message.orderId() : null, ex.getMessage());
+            throw new AmqpRejectAndDontRequeueException(ex.getMessage(), ex);
+        }
+    }
+
+    @RabbitListener(queues = RabbitMQConfig.PAYMENT_ORDER_COMPLETE_QUEUE)
+    public void receiveOrderCompletePayment(OrderCompletePaymentMessage message) {
+        log.info("Nhận sự kiện hoàn thành thu tiền COD đơn #{}", message != null ? message.orderId() : null);
+        try {
+            paymentDebtService.completeOrderPayment(message);
+        } catch (Exception ex) {
+            log.error("Lỗi xác nhận thu tiền COD đơn #{}: {}",
                     message != null ? message.orderId() : null, ex.getMessage());
             throw new AmqpRejectAndDontRequeueException(ex.getMessage(), ex);
         }

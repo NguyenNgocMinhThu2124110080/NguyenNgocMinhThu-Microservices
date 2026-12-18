@@ -16,6 +16,7 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     List<PaymentTransaction> findAllByOrderByIdDesc();
     List<PaymentTransaction> findByCategoryOrderByIdDesc(String category);
     List<PaymentTransaction> findByStatusOrderByIdDesc(String status);
+    List<PaymentTransaction> findByReferenceIdAndCategory(Long referenceId, String category);
     boolean existsByReferenceIdAndCategory(Long referenceId, String category);
 
     @Query("""

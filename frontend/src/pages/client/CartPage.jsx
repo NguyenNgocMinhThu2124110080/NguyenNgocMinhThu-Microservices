@@ -34,6 +34,16 @@ export default function CartPage() {
   const [loading, setLoading] = useState(false);
   const [orderError, setOrderError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
+  const [stockNotice, setStockNotice] = useState("");
+
+  async function handleChangeQty(item, delta) {
+    setStockNotice("");
+    if (!updateCartQuantity) return;
+    const result = await updateCartQuantity(item.id, Number(item.quantity) + delta);
+    if (result && result.ok === false) {
+      setStockNotice(result.message);
+    }
+  }
 
   const subtotalAmount = cartItems.reduce(
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0),
@@ -47,8 +57,12 @@ export default function CartPage() {
     if (fieldErrors[name]) {
       setFieldErrors((prev) => ({ ...prev, [name]: "" }));
     }
-    if (name === "paymentMethod" && (value === "QR" || value === "BANK_TRANSFER")) {
-      refreshQr(finalAmount);
+    if (name === "paymentMethod") {
+      if (value === "COD") {
+        setPartialPaid("");
+      } else if (value === "QR" || value === "BANK_TRANSFER") {
+        refreshQr(finalAmount);
+      }
     }
   }
 
@@ -123,7 +137,12 @@ export default function CartPage() {
       notes: customerInfo.notes.trim() || null,
       customerId: matchedCustomer?.id || null,
       usedPoints: Number(pointsToUse || 0),
-      paidAmount: partialPaid === "" ? null : Number(partialPaid),
+      paidAmount:
+        customerInfo.paymentMethod === "COD"
+          ? 0
+          : partialPaid === ""
+            ? null
+            : Number(partialPaid),
       orderChannel: "ONLINE",
       items: cartItems.map((item) => ({
         productId: item.id,
@@ -170,6 +189,7 @@ export default function CartPage() {
             </div>
 
             <div className="table-responsive" style={{ marginTop: 12 }}>
+              {stockNotice && <div className="alert-error">{stockNotice}</div>}
               <table className="admin-table">
                 <thead>
                   <tr>
@@ -203,9 +223,9 @@ export default function CartPage() {
                       <td>{formatCurrency(item.price)}</td>
                       <td>
                         <div className="stepper">
-                          <button type="button" onClick={() => updateCartQuantity && updateCartQuantity(item.id, Number(item.quantity) - 1)}>-</button>
+                          <button type="button" onClick={() => handleChangeQty(item, -1)}>-</button>
                           <span>{item.quantity}</span>
-                          <button type="button" onClick={() => updateCartQuantity && updateCartQuantity(item.id, Number(item.quantity) + 1)}>+</button>
+                          <button type="button" onClick={() => handleChangeQty(item, 1)}>+</button>
                         </div>
                       </td>
                       <td>
@@ -292,22 +312,34 @@ export default function CartPage() {
                 <div className="form-field">
                   <label htmlFor="cart-paymentMethod">Phương thức thanh toán</label>
                   <select id="cart-paymentMethod" name="paymentMethod" value={customerInfo.paymentMethod} onChange={handleCustomerChange}>
-                    <option value="COD">Tiền mặt (COD / Quầy)</option>
+                    <option value="COD">Tiền mặt khi nhận hàng (COD)</option>
                     <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
                     <option value="QR">Quét mã QR</option>
                   </select>
                 </div>
-                <div className="form-field">
-                  <label>Trả trước (bỏ trống = trả đủ)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max={finalAmount}
-                    placeholder={`${finalAmount}`}
-                    value={partialPaid}
-                    onChange={(e) => setPartialPaid(e.target.value)}
-                  />
-                </div>
+                {customerInfo.paymentMethod === "COD" ? (
+                  <div className="form-field">
+                    <label>Hình thức thu tiền</label>
+                    <input
+                      type="text"
+                      readOnly
+                      value="Thu 100% khi giao thành công"
+                      style={{ backgroundColor: "#f4f7fb", color: "var(--navy-ink)", fontWeight: 600 }}
+                    />
+                  </div>
+                ) : (
+                  <div className="form-field">
+                    <label>Trả trước (bỏ trống = trả đủ)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max={finalAmount}
+                      placeholder={`${finalAmount}`}
+                      value={partialPaid}
+                      onChange={(e) => setPartialPaid(e.target.value)}
+                    />
+                  </div>
+                )}
               </div>
 
               {(customerInfo.paymentMethod === "QR" || customerInfo.paymentMethod === "BANK_TRANSFER") && (

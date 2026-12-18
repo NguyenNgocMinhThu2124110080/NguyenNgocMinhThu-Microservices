@@ -195,10 +195,27 @@ export default function PosPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeView, billItems.length, submitting]);
 
-  function handleAddToBill(product) {
+  /**
+   * POS hỏi trực tiếp kho bên Web (Inventory Service - inventory_db) để lấy tồn kho thực tế
+   * ngay lúc thu ngân chọn món. Nếu kho không trả lời được thì dùng tạm số tồn đã tải trước đó.
+   */
+  async function fetchLiveStock(productId, fallbackStock) {
+    try {
+      const live = await inventoryService.getByProductId(productId);
+      const liveStock = Number(live?.quantity ?? 0);
+      setProducts((prev) =>
+        prev.map((p) => (p.id === productId ? { ...p, quantity: liveStock } : p))
+      );
+      return liveStock;
+    } catch {
+      return Number(fallbackStock ?? 0);
+    }
+  }
+
+  async function handleAddToBill(product) {
     setErrorMsg("");
     setReceiptOrder(null);
-    const stock = Number(product.quantity ?? 0);
+    const stock = await fetchLiveStock(product.id, product.quantity);
     if (stock <= 0) {
       setErrorMsg(`"${product.name}" đã hết hàng.`);
       return;
@@ -208,28 +225,33 @@ export default function PosPage() {
       if (existing) {
         if (existing.qty + 1 > stock) {
           setErrorMsg(`"${product.name}" chỉ còn ${stock}.`);
-          return prev;
+          return prev.map((i) => (i.id === product.id ? { ...i, quantity: stock } : i));
         }
-        return prev.map((i) => (i.id === product.id ? { ...i, qty: i.qty + 1 } : i));
+        return prev.map((i) =>
+          i.id === product.id ? { ...i, quantity: stock, qty: i.qty + 1 } : i
+        );
       }
-      return [...prev, { ...product, qty: 1 }];
+      return [...prev, { ...product, quantity: stock, qty: 1 }];
     });
   }
 
-  function handleUpdateBillQty(productId, delta) {
+  async function handleUpdateBillQty(productId, delta) {
     setErrorMsg("");
+    const current = billItems.find((i) => i.id === productId);
+    const liveStock =
+      delta > 0 && current ? await fetchLiveStock(productId, current.quantity) : null;
     setBillItems((prev) =>
       prev
         .map((item) => {
           if (item.id !== productId) return item;
           const nextQty = item.qty + delta;
           if (nextQty <= 0) return null;
-          const stock = Number(item.quantity ?? 0);
+          const stock = liveStock !== null ? liveStock : Number(item.quantity ?? 0);
           if (nextQty > stock) {
             setErrorMsg(`"${item.name}" chỉ còn ${stock}.`);
-            return item;
+            return { ...item, quantity: stock };
           }
-          return { ...item, qty: nextQty };
+          return { ...item, quantity: stock, qty: nextQty };
         })
         .filter(Boolean)
     );

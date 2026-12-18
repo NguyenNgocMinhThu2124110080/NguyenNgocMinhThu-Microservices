@@ -5,6 +5,7 @@ import {
   ORDER_STATUS_OPTIONS,
   formatCurrency,
   formatDateTime,
+  getAllowedNextStatuses,
   getOrderStatusInfo,
   parseApiError,
 } from "../../utils/formatters";
@@ -30,6 +31,7 @@ export default function OrderManagePage() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const [editingOrderId, setEditingOrderId] = useState(null);
+  const [editInitialStatus, setEditInitialStatus] = useState("PENDING");
   const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -118,6 +120,7 @@ export default function OrderManagePage() {
     try {
       const data = await orderService.getById(id);
       setEditingOrderId(data.id);
+      setEditInitialStatus(data.status || "PENDING");
       setEditForm({
         customerName: data.customerName || "",
         customerPhone: data.customerPhone || "",
@@ -412,7 +415,12 @@ export default function OrderManagePage() {
                 {Number(detailOrder.discountAmount || 0) > 0 && (
                   <div><strong>Giảm giá ({detailOrder.usedPoints || 0} điểm):</strong> -{formatCurrency(detailOrder.discountAmount)}</div>
                 )}
-                <div><strong>Đã thu trước:</strong> {formatCurrency(detailOrder.paidAmount ?? detailOrder.totalAmount)}</div>
+                <div>
+                  <strong>Đã thu:</strong>{" "}
+                  {detailOrder.paymentMethod === "COD" && detailOrder.status !== "COMPLETED"
+                    ? `${formatCurrency(detailOrder.paidAmount ?? 0)} (Thu COD khi giao xong)`
+                    : formatCurrency(detailOrder.paidAmount ?? detailOrder.totalAmount)}
+                </div>
                 <div><strong>Ngày đặt:</strong> {formatDateTime(detailOrder.orderDate)}</div>
                 {detailOrder.notes && <div><strong>Ghi chú:</strong> {detailOrder.notes}</div>}
               </div>
@@ -422,9 +430,12 @@ export default function OrderManagePage() {
                 <select
                   id="order-status-select"
                   value={statusDraft}
+                  disabled={detailOrder.status === "COMPLETED" || detailOrder.status === "CANCELLED"}
                   onChange={(e) => setStatusDraft(e.target.value)}
                 >
-                  {ORDER_STATUS_OPTIONS.map((opt) => (
+                  {ORDER_STATUS_OPTIONS.filter((opt) =>
+                    getAllowedNextStatuses(detailOrder.status).includes(opt.value)
+                  ).map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label} ({opt.value})
                     </option>
@@ -557,7 +568,9 @@ export default function OrderManagePage() {
                       onChange={handleEditChange}
                     >
                       <option value="COD">Khi nhận hàng (COD)</option>
+                      <option value="CASH">Tiền mặt (CASH)</option>
                       <option value="BANK_TRANSFER">Chuyển khoản</option>
+                      <option value="QR">Quét mã QR</option>
                     </select>
                   </div>
 
@@ -569,7 +582,9 @@ export default function OrderManagePage() {
                       value={editForm.status}
                       onChange={handleEditChange}
                     >
-                      {ORDER_STATUS_OPTIONS.map((opt) => (
+                      {ORDER_STATUS_OPTIONS.filter((opt) =>
+                        getAllowedNextStatuses(editInitialStatus).includes(opt.value)
+                      ).map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>

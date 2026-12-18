@@ -87,7 +87,8 @@ export default function ProductListPage() {
   }
 
   function handleAddToCart(product, quantity) {
-    if (addToCart) addToCart(product, quantity);
+    if (addToCart) return addToCart(product, quantity);
+    return undefined;
   }
 
   const activeCategoryName =

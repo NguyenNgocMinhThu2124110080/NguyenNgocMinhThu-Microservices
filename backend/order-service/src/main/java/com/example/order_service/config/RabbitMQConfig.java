@@ -27,11 +27,17 @@ public class RabbitMQConfig {
 
     public static final String CUSTOMER_POINTS_QUEUE = "customer.points.queue";
     public static final String CUSTOMER_POINTS_ROUTING_KEY = "customer.points";
+    public static final String CUSTOMER_POINTS_CANCEL_QUEUE = "customer.points.cancel.queue";
+    public static final String CUSTOMER_POINTS_CANCEL_ROUTING_KEY = "customer.points.cancel";
+
     public static final String PAYMENT_ORDER_QUEUE = "payment.order.queue";
     public static final String PAYMENT_ORDER_ROUTING_KEY = "payment.order";
 
     public static final String PAYMENT_ORDER_CANCEL_QUEUE = "payment.order.cancel.queue";
     public static final String PAYMENT_ORDER_CANCEL_ROUTING_KEY = "payment.order.cancel";
+
+    public static final String PAYMENT_ORDER_COMPLETE_QUEUE = "payment.order.complete.queue";
+    public static final String PAYMENT_ORDER_COMPLETE_ROUTING_KEY = "payment.order.complete";
 
     @Bean
     public Queue emailQueue() {
@@ -101,6 +107,30 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(paymentOrderCancelQueue)
                 .to(orderExchange)
                 .with(PAYMENT_ORDER_CANCEL_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue customerPointsCancelQueue() {
+        return new Queue(CUSTOMER_POINTS_CANCEL_QUEUE, true);
+    }
+
+    @Bean
+    public Binding customerPointsCancelBinding(Queue customerPointsCancelQueue, DirectExchange orderExchange) {
+        return BindingBuilder.bind(customerPointsCancelQueue)
+                .to(orderExchange)
+                .with(CUSTOMER_POINTS_CANCEL_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue paymentOrderCompleteQueue() {
+        return new Queue(PAYMENT_ORDER_COMPLETE_QUEUE, true);
+    }
+
+    @Bean
+    public Binding paymentOrderCompleteBinding(Queue paymentOrderCompleteQueue, DirectExchange orderExchange) {
+        return BindingBuilder.bind(paymentOrderCompleteQueue)
+                .to(orderExchange)
+                .with(PAYMENT_ORDER_COMPLETE_ROUTING_KEY);
     }
 
     @Bean

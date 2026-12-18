@@ -52,3 +52,22 @@ export function getOrderStatusInfo(status) {
     }
   );
 }
+
+const ALLOWED_NEXT_ORDER_STATUSES = {
+  PENDING: ["PENDING", "CONFIRMED", "CANCELLED"],
+  CONFIRMED: ["CONFIRMED", "SHIPPING", "COMPLETED", "CANCELLED"],
+  SHIPPING: ["SHIPPING", "COMPLETED", "CANCELLED"],
+  COMPLETED: ["COMPLETED"],
+  CANCELLED: ["CANCELLED"],
+};
+
+export function getAllowedNextStatuses(currentStatus) {
+  return ALLOWED_NEXT_ORDER_STATUSES[currentStatus] || ORDER_STATUS_OPTIONS.map((o) => o.value);
+}
+
+export function getPointTransactionBadgeClass(type) {
+  if (type === "EARN" || type === "CANCEL_REFUND") return "badge-completed";
+  if (type === "REDEEM") return "badge-pending";
+  if (type === "CANCEL_REVOKE" || type === "CANCEL_ORDER") return "badge-cancelled";
+  return "badge-confirmed";
+}

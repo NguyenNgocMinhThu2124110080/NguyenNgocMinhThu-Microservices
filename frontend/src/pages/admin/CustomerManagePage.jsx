@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { customerService } from "../../services/customerService";
-import { formatCurrency, formatDateTime, parseApiError } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, getPointTransactionBadgeClass, parseApiError } from "../../utils/formatters";
 
 const EMPTY_FORM = { fullName: "", phone: "", email: "", address: "", active: "true" };
 
@@ -406,7 +406,7 @@ export default function CustomerManagePage() {
                     <td>#{tx.id}</td>
                     <td>{tx.customerName} (#{tx.customerId})</td>
                     <td>
-                      <span className={`status-badge ${tx.type === "EARN" ? "badge-completed" : tx.type === "REDEEM" ? "badge-pending" : "badge-confirmed"}`}>
+                      <span className={`status-badge ${getPointTransactionBadgeClass(tx.type)}`}>
                         {tx.type}
                       </span>
                     </td>

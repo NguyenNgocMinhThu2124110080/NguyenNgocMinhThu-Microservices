@@ -19,9 +19,24 @@ public class RabbitMQConfig {
     public static final String CUSTOMER_POINTS_QUEUE = "customer.points.queue";
     public static final String CUSTOMER_POINTS_ROUTING_KEY = "customer.points";
 
+    public static final String CUSTOMER_POINTS_CANCEL_QUEUE = "customer.points.cancel.queue";
+    public static final String CUSTOMER_POINTS_CANCEL_ROUTING_KEY = "customer.points.cancel";
+
     @Bean
     public DirectExchange orderExchange() {
         return new DirectExchange(ORDER_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue customerPointsCancelQueue() {
+        return new Queue(CUSTOMER_POINTS_CANCEL_QUEUE, true);
+    }
+
+    @Bean
+    public Binding customerPointsCancelBinding(Queue customerPointsCancelQueue, DirectExchange orderExchange) {
+        return BindingBuilder.bind(customerPointsCancelQueue)
+                .to(orderExchange)
+                .with(CUSTOMER_POINTS_CANCEL_ROUTING_KEY);
     }
 
     @Bean

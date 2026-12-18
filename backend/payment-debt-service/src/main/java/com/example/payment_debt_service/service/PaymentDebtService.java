@@ -114,8 +114,8 @@ public class PaymentDebtService {
     public PaymentResponse refundPayment(Long id) {
         PaymentTransaction tx = txRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy giao dịch: " + id));
-        if ("REFUNDED".equals(tx.getStatus())) {
-            throw new IllegalArgumentException("Giao dịch này đã được hoàn tiền trước đó");
+        if (!"CONFIRMED".equals(tx.getStatus())) {
+            throw new IllegalArgumentException("Chỉ có thể hoàn tiền cho giao dịch đã xác nhận thanh toán (CONFIRMED)");
         }
         tx.setStatus("REFUNDED");
         txRepository.save(tx);
@@ -285,9 +285,19 @@ public class PaymentDebtService {
             paid = msg.totalAmount();
         }
         BigDecimal remaining = msg.totalAmount().subtract(paid);
+        boolean isOnlineCodUnpaid = "ONLINE".equalsIgnoreCase(msg.orderChannel())
+                && "COD".equals(method)
+                && paid.compareTo(BigDecimal.ZERO) == 0
+                && msg.totalAmount().compareTo(BigDecimal.ZERO) > 0;
 
         if (!txRepository.existsByReferenceIdAndCategory(msg.orderId(), "SALE_RECEIPT")) {
-            if (paid.compareTo(BigDecimal.ZERO) > 0) {
+            if (isOnlineCodUnpaid) {
+                saveTransaction(
+                        "IN", "SALE_RECEIPT", "COD", "PENDING", msg.totalAmount(),
+                        msg.orderId(), msg.customerName(), msg.customerPhone(), null,
+                        "Chờ thu tiền COD khi giao đơn hàng #" + msg.orderId()
+                );
+            } else if (paid.compareTo(BigDecimal.ZERO) > 0) {
                 String txStatus = ("QR".equals(method) || "BANK_TRANSFER".equals(method)) ? "PENDING" : "CONFIRMED";
                 String qr = ("QR".equals(method) || "BANK_TRANSFER".equals(method))
                         ? buildQrUrl(paid, "MITHORA-DH" + msg.orderId())
@@ -307,7 +317,7 @@ public class PaymentDebtService {
             }
         }
 
-        if (remaining.compareTo(BigDecimal.ZERO) > 0 && !customerDebtRepository.existsByOrderId(msg.orderId())) {
+        if (!isOnlineCodUnpaid && remaining.compareTo(BigDecimal.ZERO) > 0 && !customerDebtRepository.existsByOrderId(msg.orderId())) {
             CustomerDebt debt = new CustomerDebt();
             debt.setOrderId(msg.orderId());
             debt.setCustomerId(msg.customerId());
@@ -397,16 +407,45 @@ public class PaymentDebtService {
                     log.info("Đã đóng công nợ khách hàng cho đơn hủy #{}", orderId);
                 });
 
-        txRepository.findAll().stream()
-                .filter(tx -> orderId.equals(tx.getReferenceId())
-                        && "SALE_RECEIPT".equals(tx.getCategory())
-                        && "PENDING".equals(tx.getStatus()))
+        txRepository.findByReferenceIdAndCategory(orderId, "SALE_RECEIPT").stream()
+                .filter(tx -> "PENDING".equals(tx.getStatus()))
                 .forEach(tx -> {
                     tx.setStatus("CANCELLED");
                     tx.setNote("Đã hủy cùng đơn hàng #" + orderId);
                     txRepository.save(tx);
                     log.info("Đã hủy giao dịch chờ {} của đơn #{}", tx.getTransactionCode(), orderId);
                 });
+    }
+
+    /**
+     * Consumer RabbitMQ xử lý khi đơn hàng chuyển sang COMPLETED: xác nhận thu tiền COD từ PENDING -> CONFIRMED.
+     */
+    @Transactional
+    public void completeOrderPayment(OrderCompletePaymentMessage msg) {
+        if (msg == null || msg.orderId() == null) {
+            throw new IllegalArgumentException("Thiếu orderId trong message xác nhận thu tiền đơn hàng");
+        }
+        Long orderId = msg.orderId();
+        List<PaymentTransaction> receipts = txRepository.findByReferenceIdAndCategory(orderId, "SALE_RECEIPT");
+        if (receipts.isEmpty()) {
+            BigDecimal collected = msg.collectedAmount() != null ? msg.collectedAmount() : BigDecimal.ZERO;
+            if ("COD".equalsIgnoreCase(msg.paymentMethod()) && collected.compareTo(BigDecimal.ZERO) > 0) {
+                saveTransaction(
+                        "IN", "SALE_RECEIPT", "COD", "CONFIRMED", collected,
+                        orderId, null, null, null,
+                        "Đã thu tiền COD khi hoàn thành đơn hàng #" + orderId
+                );
+            }
+            return;
+        }
+        for (PaymentTransaction tx : receipts) {
+            if ("COD".equalsIgnoreCase(tx.getMethod()) && "PENDING".equals(tx.getStatus())) {
+                tx.setStatus("CONFIRMED");
+                tx.setNote("Đã thu tiền COD khi hoàn thành đơn hàng #" + orderId);
+                txRepository.save(tx);
+                log.info("Đã xác nhận thu tiền COD {} của đơn #{}", tx.getTransactionCode(), orderId);
+            }
+        }
     }
 
     public String buildQrUrl(BigDecimal amount, String info) {

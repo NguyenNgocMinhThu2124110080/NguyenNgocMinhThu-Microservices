@@ -3,6 +3,8 @@ package com.example.order_service.messaging;
 import com.example.order_service.config.RabbitMQConfig;
 import com.example.order_service.dto.CustomerPointsMessage;
 import com.example.order_service.dto.OrderCancelPaymentMessage;
+import com.example.order_service.dto.OrderCancelPointsMessage;
+import com.example.order_service.dto.OrderCompletePaymentMessage;
 import com.example.order_service.dto.OrderPaymentMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +48,24 @@ public class OrderEventProducer {
         rabbitTemplate.convertAndSend(
                 RabbitMQConfig.ORDER_EXCHANGE,
                 RabbitMQConfig.PAYMENT_ORDER_CANCEL_ROUTING_KEY,
+                message
+        );
+    }
+
+    public void sendOrderCancelPoints(OrderCancelPointsMessage message) {
+        log.info("Gửi sự kiện hoàn/thu hồi điểm cho đơn hủy #{}", message.orderId());
+        rabbitTemplate.convertAndSend(
+                RabbitMQConfig.ORDER_EXCHANGE,
+                RabbitMQConfig.CUSTOMER_POINTS_CANCEL_ROUTING_KEY,
+                message
+        );
+    }
+
+    public void sendOrderCompletePayment(OrderCompletePaymentMessage message) {
+        log.info("Gửi sự kiện xác nhận thu tiền hoàn thành cho đơn #{}", message.orderId());
+        rabbitTemplate.convertAndSend(
+                RabbitMQConfig.ORDER_EXCHANGE,
+                RabbitMQConfig.PAYMENT_ORDER_COMPLETE_ROUTING_KEY,
                 message
         );
     }
